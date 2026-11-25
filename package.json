@@ -1,0 +1,14 @@
+{
+  "name": "postenergy",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Почта·Энерго — веб-сервис энергоэффективности отделений почтовой связи",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
