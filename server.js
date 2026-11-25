@@ -344,7 +344,8 @@ async function ocrImage(imageBase64) {
   fs.mkdirSync(path.dirname(temp), { recursive: true });
   fs.writeFileSync(temp, Buffer.from(match[1], "base64"));
   try {
-    const { stdout } = await execFileAsync("tesseract", [temp, "stdout", "-l", "rus+eng", "--psm", "7"], { timeout: 15000 });
+    const langs = process.env.OCR_LANGS || "eng";
+    const { stdout } = await execFileAsync("tesseract", [temp, "stdout", "-l", langs, "--psm", "7"], { timeout: 15000 });
     const numbers = stdout.replace(/[ОоО0]/g, "0").replace(/[Ии1|]/g, "1").match(/\d[\d\s,.]*\d|\d/g) || [];
     const value = numbers.map((n) => Number(n.replace(/[\s,]/g, "").replace(/\.(?=\d{3}\b)/g, ""))).find((n) => Number.isFinite(n) && n >= 0);
     return { recognized: value != null, value: value ?? null, raw: stdout.trim(), message: value != null ? "Распознано значение. Проверьте и подтвердите." : "Число не распознано, введите показание вручную." };

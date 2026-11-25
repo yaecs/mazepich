@@ -319,7 +319,7 @@ export function createSeedState() {
   };
 }
 
-const canStore = typeof localStorage !== "undefined";
+const canStore = typeof window !== "undefined" && typeof localStorage !== "undefined";
 let state = loadState();
 const listeners = new Set();
 

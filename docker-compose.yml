@@ -1,0 +1,18 @@
+services:
+  postenergy:
+    build: .
+    container_name: postenergy
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      PORT: 8080
+      DATA_FILE: /app/data/store.json
+      OCR_ENGINE: ${OCR_ENGINE:-tesseract}
+      OCR_LANGS: ${OCR_LANGS:-rus+eng}
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_URL: ${LLM_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
