@@ -4,10 +4,10 @@
    ============================================================ */
 
 import {
-  $, $$, esc, icon, fmt, money, pct, toast, uid, clamp, downloadFile, toCSV, debounce, deepClone,
+  $, $$, esc, icon, fmt, money, pct, toast, uid, clamp, downloadFile, toCSV, debounce, deepClone, localISODate,
 } from "./utils.js";
 import {
-  getState, updateState, replaceState, resetState, subscribe, snapshot,
+  getState, updateState, replaceState, resetState, subscribe, snapshot, currentUser,
   MONTHS, REGIONS, REGION_MAP, ROLES, ROLE_TABS, findDepartment, regionOf, STORAGE_KEY,
 } from "./data.js";
 import {
@@ -17,10 +17,10 @@ import {
 import {
   allMonths, tariffFor, meterFor, readingValue, consumptionForMeter,
   departmentStats, networkStats, monthlySeries, anomalyList, recommendations,
-  scenarioSavings, forecast, assistantAnswer, exportRows, nextMonthKey,
+  scenarioSavings, forecast, assistantAnswer, exportRows, energyPassportRows, nextMonthKey, isMyDepartmentTask, valueForEveryone,
   RESOURCE_ORDER,
 } from "./model.js";
-import { ENDPOINTS, openapiSpec, request } from "./api.js";
+import { ENDPOINTS, openapiSpec, request, switchRole, initRemote, remoteStatus } from "./api.js";
 import { sparkline, lineChart, barChart, heatColor } from "./charts.js";
 
 /* ---------------------- локальное состояние UI ----------------------- */
@@ -49,7 +49,7 @@ const ui = {
   confirmCallback: null,
   resourceDep: null,
   resourceType: "all",
-  journalMonth: new Date().toISOString().slice(0, 7),
+  journalMonth: localISODate().slice(0, 7),
   journalFilter: "all",
   analyticsMonths: 12,
   dictTab: "objectTypes",
@@ -178,7 +178,7 @@ function renderTopbar() {
 }
 
 function renderFooter() {
-  $("#app-footer").innerHTML = `Данные синтетические и хранятся только в вашем браузере (localStorage · <code>${STORAGE_KEY}</code>). Нормативная база: 261-ФЗ, ГОСТ Р ИСО 50001. Версия MVP 1.0.`;
+  $("#app-footer").innerHTML = `Данные синтетические. Общее хранилище — сервер (<code>data/store.json</code>), <code>${STORAGE_KEY}</code> — кэш и офлайн-режим. Нормативная база: 261-ФЗ, ГОСТ Р ИСО 50001.`;
 }
 
 /* ------------------------------ views -------------------------------- */
@@ -208,6 +208,7 @@ function renderDashboard() {
   const series = monthlySeries(s, { months, normalize });
   const recs = recommendations(s, { months });
   const anomalies = anomalyList(s, months);
+  const everyone = valueForEveryone(s, { anomalies });
   const tasks = s.tasks.filter((t) => !t.done).sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 5);
   const labels = series.map((r) => monthLabel(r.month));
   const sparkCost = series.map((r) => r.cost);
@@ -257,6 +258,21 @@ function renderDashboard() {
     ${kpiCard("Вода", fmt(net.byResource.water, 0), "м³", 0, "water", [], "#4fd1c5")}
   </div>
 
+  <div class="grid grid--kpi mt12">
+    <div class="card"><div class="card__title">${icon("bolt")} Эксплуатация</div>
+      <div class="mt8"><b>${fmt(everyone.autoHoursPerMonth)} ч/мес</b></div>
+      <div class="text-sm text-muted">Автосбор вместо ручного обхода ${fmt(everyone.meters)} счётчиков (по 6 мин на каждый).</div></div>
+    <div class="card"><div class="card__title">${icon("file")} Подрядчики</div>
+      <div class="mt8"><b>${fmt(everyone.contractorTasks)} заданий · SLA ${fmt(everyone.avgSlaHours)} ч</b></div>
+      <div class="text-sm text-muted">Срок, исполнитель и фото-подтверждение привязаны к каждой работе.</div></div>
+    <div class="card"><div class="card__title">${icon("shield")} Безопасность</div>
+      <div class="mt8"><b>${fmt(everyone.safetySignals)} сигналов</b></div>
+      <div class="text-sm text-muted">Просроченные поверки и аномалии воды: возможные утечки и неисправности.</div></div>
+    <div class="card"><div class="card__title">${icon("users")} ИТ и HR</div>
+      <div class="mt8"><b>${fmt(everyone.terminalVisits)} визитов · ${fmt(everyone.laborHours, 0)} ч</b></div>
+      <div class="text-sm text-muted">Нагрузка на терминалы и плановое время обходов по открытым работам.</div></div>
+  </div>
+
   <div class="grid grid--main mt12">
     <div class="card">
       <div class="card__head"><div><div class="card__title">${icon("chart")} Динамика расходов</div><div class="card__sub">${months[0] ? monthLabel(months[0]) : ""} — ${monthLabel(months.at(-1))} · ₽</div></div>
@@ -303,7 +319,7 @@ function renderDashboard() {
         <div class="list">${tasks.map((t) => `<div class="list-item">
           <div class="list-item__icon">${icon(t.type === "Поверка счётчика" ? "target" : "calendar")}</div>
           <div class="list-item__main"><div class="list-item__title">${esc(t.title)}</div><div class="list-item__meta">${esc(findDepartment(t.departmentId)?.name || "")} · ${esc(t.assignee)}</div></div>
-          <div class="list-item__right"><span class="chip ${t.dueDate < new Date().toISOString().slice(0, 10) ? "chip--red" : "chip--blue"}">${esc(t.dueDate.slice(5))}</span></div>
+          <div class="list-item__right"><span class="chip ${t.dueDate < localISODate() ? "chip--red" : "chip--blue"}">${esc(t.dueDate.slice(5))}</span></div>
         </div>`).join("") || `<div class="empty text-sm">Все работы выполнены</div>`}</div>
       </div>
       <div class="card">
@@ -443,7 +459,7 @@ function renderJournal() {
   const [y, m] = month.split("-").map(Number);
   const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const days = new Date(y, m, 0).getDate();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localISODate();
   const cells = Array.from({ length: firstDow }, () => `<div class="calendar__day is-empty"></div>`);
   for (let d = 1; d <= days; d += 1) {
     const date = `${month}-${String(d).padStart(2, "0")}`;
@@ -457,7 +473,7 @@ function renderJournal() {
     if (ui.journalFilter === "overdue") return !t.done && t.dueDate < today;
     if (ui.journalFilter === "upcoming") return !t.done && t.dueDate >= today;
     if (ui.journalFilter === "done") return t.done;
-    if (ui.journalFilter === "mine") return t.assignee.includes("Иванова");
+    if (ui.journalFilter === "mine") return isMyDepartmentTask(s, t);
     return true;
   }).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const reminders = s.tasks.filter((t) => !t.done && t.dueDate <= addDays(today, 7));
@@ -479,14 +495,14 @@ function renderJournal() {
           <span class="chip ${t.dueDate < today ? "chip--red" : "chip--amber"}">${esc(t.dueDate.slice(5))}</span></div>`).join("") || `<div class="text-sm text-muted">Напоминаний нет</div>`}
       </div>
       <div class="card news-card">
-        <div class="card__title">${icon("info")} Мелкие детали, которые важны</div>
+        <div class="card__title">${icon("info")} Практические меры</div>
         <div class="text-sm text-muted mt8">Поверка счётчика, закрытый доводчик, утечка в санузле и ночной режим терминала дают больший эффект, чем глобальные «умные» системы. Каждая работа привязана к объекту, исполнителю и сроку — это снижает трудозатраты на контроль подрядчиков.</div>
       </div>
     </div>
   </div>
   <div class="card mt12">
     <div class="card__head"><div class="card__title">${icon("file")} Список работ</div>
-      <div class="segmented">${[["all", "Все"], ["overdue", "Просрочено"], ["upcoming", "Плановые"], ["done", "Готово"]].map(([id, label]) => `<button class="${ui.journalFilter === id ? "is-active" : ""}" data-action="journal-filter" data-filter="${id}">${label}</button>`).join("")}</div>
+      <div class="segmented">${[["all", "Все"], ["overdue", "Просрочено"], ["upcoming", "Плановые"], ["done", "Готово"], ...(currentUser(s).departmentId ? [["mine", "Моё отделение"]] : [])].map(([id, label]) => `<button class="${ui.journalFilter === id ? "is-active" : ""}" data-action="journal-filter" data-filter="${id}">${label}</button>`).join("")}</div>
     </div>
     ${filtered.map((t) => `<div class="task-row ${t.done ? "is-done" : ""} ${!t.done && t.dueDate < today ? "is-overdue" : ""}">
       <button class="task-check" data-action="toggle-task" data-id="${t.id}" title="Отметить выполнение">${icon("check", 12)}</button>
@@ -501,7 +517,7 @@ function renderJournal() {
 function addDays(date, days) {
   const d = new Date(date);
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return localISODate(d);
 }
 
 function renderAnalytics() {
@@ -682,12 +698,12 @@ function renderDictionaries() {
 
 function renderApi() {
   if (!allowed("api")) return lockedView("api");
-  return `${pageHead("API и данные", "Открытый API-фасад для интеграции с 1С и системами учёта, выгрузки Excel/CSV и управление локальными данными.", `
+  return `${pageHead("API и данные", "Открытый HTTP API для интеграции с 1С и системами учёта, выгрузки Excel/CSV и общее серверное хранилище.", `
     <button class="btn" data-action="download-openapi">${icon("file")} OpenAPI 3.0</button>
   `)}
   <div class="grid grid--main">
     <div class="card">
-      <div class="card__head"><div class="card__title">${icon("code")} Методы</div><div class="card__sub">вызов выполняется локально, без сети</div></div>
+      <div class="card__head"><div class="card__title">${icon("code")} Методы</div><div class="card__sub">${remoteStatus().ready ? "HTTP /api · сервер подключён" : "офлайн-режим"}</div></div>
       ${ENDPOINTS.map((e) => `<div class="api-row">
         <span class="method method--${e.method.toLowerCase()}">${e.method}</span>
         <code>${esc(e.path)}</code><span class="text-muted">${esc(e.desc)}</span>
@@ -779,7 +795,8 @@ function renderDrawer() {
   }
   root.innerHTML = `<div class="drawer-overlay" data-action="close-drawer"></div>
     <aside class="drawer"><div class="drawer__head"><div><h2>${esc(dep.name)}</h2><div class="text-muted text-sm">${esc(REGION_MAP[dep.regionId]?.name || "")} · ${esc(dep.address)}</div></div>
-      <button class="icon-btn" data-action="close-drawer">${icon("close")}</button></div>
+      <div class="row"><button class="btn btn--sm" data-action="export-passport" data-id="${dep.id}">${icon("file", 13)} Энергопаспорт</button>
+      <button class="icon-btn" data-action="close-drawer">${icon("close")}</button></div></div>
       <div class="drawer__body"><div class="tabs">${tabs.map(([id, label]) => `<button class="${ui.drawerTab === id ? "is-active" : ""}" data-action="drawer-tab" data-tab="${id}">${label}</button>`).join("")}</div>${body}</div></aside>`;
 }
 
@@ -862,6 +879,7 @@ function renderModal() {
       ${selectField("Счётчик", "meterId", options(meters.map((x) => ({ value: x.id, label: `${RESOURCE_META[x.resource].name} · ${x.name}` })), selected?.id))}
       ${selectField("Месяц", "month", options(months.slice().reverse().map((x) => ({ value: x, label: monthLabel(x) })), m.month || months.at(-1)))}
       ${field("Показание счётчика", "value", m.value ?? "", "number", 'step="0.01" required')}
+      <div class="row mt12"><label class="btn btn--sm">${icon("upload", 14)} Снять фото счётчика<input type="file" accept="image/*" capture="environment" class="hidden" data-action="ocr-input"></label><span class="text-sm text-muted" id="ocr-hint">Можно сфотографировать квитанцию — число подставится, но его нужно подтвердить.</span></div>
       <div class="hint">Значение должно быть не меньше предыдущего показания. Расход = разница соседних показаний.</div>
     </form>`;
     foot = `<button class="btn" data-action="close-modal">Отмена</button><button class="btn btn--primary" data-action="save-reading">${icon("check")} Сохранить</button>`;
@@ -873,7 +891,7 @@ function renderModal() {
       ${field("Название", "title", t?.title || "", "text", "required")}
       ${selectField("Отделение", "departmentId", deptOptions(t?.departmentId || s.departments[0]?.id))}
       ${selectField("Тип работы", "type", options(s.dictionaries.works.map((w) => ({ value: w, label: w })), t?.type || s.dictionaries.works[0]))}
-      ${field("Срок (дата)", "dueDate", t?.dueDate || new Date().toISOString().slice(0, 10), "date")}
+      ${field("Срок (дата)", "dueDate", t?.dueDate || localISODate(), "date")}
       ${field("Исполнитель", "assignee", t?.assignee || "")}
       ${selectField("Приоритет", "priority", options([{ value: "Высокий", label: "Высокий" }, { value: "Средний", label: "Средний" }, { value: "Обычный", label: "Обычный" }], t?.priority || "Средний"))}
       <div class="full">${field("Заметка", "note", t?.note || "")}</div>
@@ -1001,6 +1019,14 @@ function saveDepartment() {
         photo: null,
       };
       st.departments.push(dep);
+      const names = { electricity: "Эл. энергия", water: "Хол. вода", heat: "Тепло", gas: "Газ" };
+      ["electricity", "water", dep.hasGas ? "gas" : "heat"].forEach((resource) => {
+        st.meters.push({
+          id: `meter_${dep.id}_${resource}`, departmentId: dep.id, resource,
+          name: `${names[resource]} · ввод 1`, initial: 0, multiplier: 1,
+          maxValue: 999999, replacedAt: null, readings: [],
+        });
+      });
     }
   }, `Карточка отделения «${data.name}» сохранена`);
   closeModal();
@@ -1197,13 +1223,21 @@ document.addEventListener("click", async (e) => {
     toast("CSV выгружен");
     return;
   }
+  if (action === "export-passport") {
+    const dep = findDepartment(el.dataset.id);
+    if (!dep) return;
+    const rows = energyPassportRows(s, dep);
+    downloadFile(`energy-passport-${dep.id}.csv`, "\uFEFF" + toCSV(rows), "text/csv;charset=utf-8");
+    toast("Заготовка энергопаспорта выгружена");
+    return;
+  }
   if (action === "export-json") {
     downloadFile("postenergy-state.json", JSON.stringify(snapshot(), null, 2), "application/json");
     toast("JSON выгружен");
     return;
   }
   if (action === "download-openapi") {
-    downloadFile("postenergy-openapi.json", JSON.stringify(openapiSpec, null, 2), "application/json");
+    downloadFile("openapi.json", JSON.stringify(openapiSpec, null, 2), "application/json");
     toast("OpenAPI-спецификация скачана");
     return;
   }
@@ -1211,7 +1245,7 @@ document.addEventListener("click", async (e) => {
   if (action === "apply-import") {
     try {
       const parsed = JSON.parse($("#import-json").value);
-      if (parsed.version !== 1 || !Array.isArray(parsed.departments)) throw new Error("Неверный формат");
+      if (parsed.version !== 2 || !Array.isArray(parsed.departments)) throw new Error("Неверный формат");
       replaceState(parsed);
       closeModal();
       toast("Данные импортированы");
@@ -1255,8 +1289,14 @@ document.addEventListener("change", async (e) => {
   const action = el.dataset.action;
   if (!action) return;
   if (action === "role") {
-    updateState((st) => { st.settings.role = el.value; });
-    toast(`Роль: ${ROLES.find((r) => r.id === el.value)?.name}`);
+    const roleUser = { admin: "u_admin", regional: "u_regional", facility: "u_facility", manager: "u_manager", employee: "u_employee" }[el.value];
+    const result = await switchRole(roleUser || state().settings.userId);
+    if (result?.status === 200) {
+      toast(`Роль: ${ROLES.find((r) => r.id === el.value)?.name} · права проверены сервером`);
+    } else {
+      toast("Не удалось сменить роль, сохранён текущий доступ", "err");
+    }
+    renderAll();
     return;
   }
   if (action === "month") { updateState((st) => { st.settings.month = el.value; }); return; }
@@ -1282,6 +1322,26 @@ document.addEventListener("change", async (e) => {
       }, `Загружено фото отделения`);
       toast("Фото сохранено и сжато до 420 px");
     } catch { toast("Не удалось прочитать изображение", "err"); }
+    return;
+  }
+  if (action === "ocr-input") {
+    const file = el.files?.[0];
+    if (!file) return;
+    const hint = $("#ocr-hint");
+    try {
+      const data = await resizeImage(file);
+      const result = await request("POST", "/ocr", { image: data });
+      if (result.status === 200 && result.data?.recognized && Number.isFinite(Number(result.data.value))) {
+        const input = $("#modal-form [name='value']");
+        if (input) { input.value = result.data.value; input.focus(); }
+        if (hint) hint.textContent = `Распознано ${result.data.value}. Проверьте число и нажмите «Сохранить» — без подтверждения показание не сохраняется.`;
+        toast("Число распознано, требуется подтверждение", "warn");
+      } else if (hint) {
+        hint.textContent = result.data?.message || "Не удалось распознать число — введите показание вручную.";
+      }
+    } catch {
+      if (hint) hint.textContent = "Не удалось прочитать фото — введите показание вручную.";
+    }
     return;
   }
   if (action === "csv-file") {
@@ -1322,11 +1382,15 @@ document.addEventListener("keydown", (e) => {
 
 /* ------------------------------- chat --------------------------------- */
 
-function sendChat(text) {
+async function sendChat(text) {
   if (!text) return;
   ui.chat.push({ role: "user", text });
-  ui.chat.push({ role: "bot", text: assistantAnswer(state(), text) });
   ui.chatOpen = true;
+  renderChat();
+  const result = await request("POST", "/assistant", { question: text });
+  const answer = result.data?.answer || assistantAnswer(state(), text);
+  const source = result.data?.source === "llm" ? " · GigaChat/совместимый провайдер" : " · локальные вычисления сервиса";
+  ui.chat.push({ role: "bot", text: answer + source });
   renderChat();
   const body = $("#chat-body");
   if (body) body.scrollTop = body.scrollHeight;
@@ -1362,3 +1426,7 @@ function renderAll() {
 
 subscribe(() => renderAll());
 renderAll();
+initRemote().then((status) => {
+  if (status.error) toast(status.error, "warn");
+  renderAll();
+});

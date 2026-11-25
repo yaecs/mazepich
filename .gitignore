@@ -1,0 +1,9 @@
+# Локальное хранилище создаётся сервером при запуске
+data/*.json
+data/*.json.bak
+data/*.tmp
+*.log
+.env
+node_modules/
+.DS_Store
+Thumbs.db
