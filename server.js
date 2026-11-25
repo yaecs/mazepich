@@ -148,6 +148,73 @@ function scopedMeter(user, meterId) {
   return meter;
 }
 
+/**
+ * Синхронизация браузерного кэша не должна уничтожать чужие данные.
+ * Пользователь меняет только отделения своей области; остальные объекты
+ * остаются в общем хранилище без изменений.
+ */
+function mergeScopedState(user, incoming) {
+  const allowed = new Set(scopedState(user).departments.map((d) => d.id));
+  const incomingDeps = new Set(incoming.departments.map((d) => d.id));
+  const oldDep = new Map(store.departments.map((d) => [d.id, JSON.stringify(d)]));
+  const oldMeter = new Map(store.meters.map((m) => [m.id, JSON.stringify(m)]));
+  const oldTask = new Map(store.tasks.map((t) => [t.id, JSON.stringify(t)]));
+
+  for (const dep of incoming.departments) {
+    if (!allowed.has(dep.id) && JSON.stringify(dep) !== oldDep.get(dep.id)) {
+      throw apiError("Изменение отделения вне вашей области данных запрещено", 403);
+    }
+    if (allowed.has(dep.id) && user.role === "regional" && dep.regionId !== user.regionId) {
+      throw apiError("Региональный менеджер может менять только отделения своего региона", 403);
+    }
+  }
+  for (const old of store.departments) {
+    if (allowed.has(old.id) && !incomingDeps.has(old.id)) {
+      throw apiError("Удаление отделения вашей ролью запрещено", 403);
+    }
+  }
+  for (const item of incoming.meters) {
+    if (!allowed.has(item.departmentId) && JSON.stringify(item) !== oldMeter.get(item.id)) {
+      throw apiError("Изменение счётчика вне вашей области данных запрещено", 403);
+    }
+  }
+  for (const item of incoming.tasks) {
+    if (!allowed.has(item.departmentId) && JSON.stringify(item) !== oldTask.get(item.id)) {
+      throw apiError("Изменение работы вне вашей области данных запрещено", 403);
+    }
+  }
+  if (JSON.stringify(incoming.dictionaries) !== JSON.stringify(store.dictionaries)
+    || JSON.stringify(incoming.users) !== JSON.stringify(store.users)) {
+    throw apiError("Справочники и пользователи доступны только администратору", 403);
+  }
+
+  const visibleMeter = new Set(incoming.meters.filter((m) => allowed.has(m.departmentId)).map((m) => m.id));
+  const visibleTask = new Set(incoming.tasks.filter((t) => allowed.has(t.departmentId)).map((t) => t.id));
+  return {
+    ...store,
+    departments: store.departments.map((d) => allowed.has(d.id)
+      ? (incoming.departments.find((x) => x.id === d.id) || d) : d),
+    meters: [
+      ...store.meters.filter((m) => !allowed.has(m.departmentId) || visibleMeter.has(m.id)),
+      ...incoming.meters.filter((m) => allowed.has(m.departmentId) && !oldMeter.has(m.id)),
+    ],
+    tasks: [
+      ...store.tasks.filter((t) => !allowed.has(t.departmentId) || visibleTask.has(t.id)),
+      ...incoming.tasks.filter((t) => allowed.has(t.departmentId) && !oldTask.has(t.id)),
+    ],
+    activity: incoming.activity || store.activity,
+    settings: {
+      ...store.settings,
+      month: incoming.settings?.month ?? store.settings?.month,
+      tab: incoming.settings?.tab ?? store.settings?.tab,
+      departmentId: allowed.has(incoming.settings?.departmentId)
+        ? incoming.settings.departmentId : store.settings?.departmentId,
+    },
+    users: store.users,
+    dictionaries: store.dictionaries,
+  };
+}
+
 /* --- HTTP-утилиты ------------------------------------------------------ */
 
 function send(res, status, body, type = "application/json; charset=utf-8", extra = {}) {
@@ -491,27 +558,9 @@ async function apiRoute(req, res, url) {
   if (p === "/state" && method === "PUT") {
     requireWrite(user);
     const incoming = assertState(await readBody(req));
-    if (user.role !== "admin") {
-      const allowed = new Set(scoped.departments.map((d) => d.id));
-      const oldById = new Map(store.departments.map((d) => [d.id, JSON.stringify(d)]));
-      for (const dep of incoming.departments) {
-        if (!allowed.has(dep.id) && JSON.stringify(dep) !== oldById.get(dep.id)) {
-          throw apiError("Изменение отделения вне вашей области данных запрещено", 403);
-        }
-      }
-      for (const old of store.departments) {
-        if (allowed.has(old.id) && !incoming.departments.some((d) => d.id === old.id)) {
-          throw apiError("Удаление отделения вашей ролью запрещено", 403);
-        }
-      }
-      if (JSON.stringify(incoming.dictionaries) !== JSON.stringify(store.dictionaries)
-        || JSON.stringify(incoming.users) !== JSON.stringify(store.users)) {
-        throw apiError("Справочники и пользователи доступны только администратору", 403);
-      }
-      incoming.users = store.users;
-      incoming.dictionaries = store.dictionaries;
-    }
-    store = incoming;
+    store = user.role === "admin"
+      ? { ...incoming, users: store.users }
+      : mergeScopedState(user, incoming);
     saveStore(store);
     return json(res, 200, { ok: true, version: store.version, departments: store.departments.length });
   }
@@ -523,6 +572,7 @@ async function apiRoute(req, res, url) {
 
 function staticRoute(req, res, urlPath) {
   if (urlPath === "/") urlPath = "/index.html";
+  if (urlPath === "/favicon.ico") return send(res, 204, "", "image/x-icon");
   const allowed = STATIC_ALLOW.has(urlPath) || /^\/js\/[a-zA-Z0-9_-]+\.js$/.test(urlPath);
   if (!allowed) return send(res, 404, "Не найдено", "text/plain; charset=utf-8");
   const file = path.resolve(root, "." + urlPath);

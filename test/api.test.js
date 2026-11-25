@@ -168,3 +168,21 @@ test("экспорт CSV/JSON и синхронизация состояния",
   assert.ok(fs.existsSync(dataFile));
   assert.ok(fs.existsSync(`${dataFile}.bak`));
 });
+
+test("ограниченная роль не стирает чужие отделения при синхронизации", async () => {
+  const employee = await login("employee");
+  const scoped = await call("/state", { token: employee });
+  assert.equal(scoped.data.departments.length, 1);
+  const changed = {
+    ...scoped.data,
+    departments: scoped.data.departments.map((d) => ({ ...d, phone: "+7 900 111-22-33" })),
+  };
+  const saved = await call("/state", { method: "PUT", token: employee, body: changed });
+  assert.equal(saved.status, 200);
+
+  const admin = await login("admin");
+  const all = await call("/departments?limit=500", { token: admin });
+  assert.equal(all.data.total, 121, "общее хранилище сохранило все отделения");
+  assert.equal(all.data.items.find((d) => d.id === "dep_002").phone, "+7 900 111-22-33");
+  assert.notEqual(all.data.items.find((d) => d.id === "dep_003").name, "Чужое");
+});

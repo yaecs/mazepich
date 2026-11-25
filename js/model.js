@@ -14,6 +14,9 @@ import {
 import { clamp, fmt, money, pct } from "./utils.js";
 
 export const BASE_RESOURCE_ORDER = ["electricity", "heat", "water", "gas"];
+/* Обратная совместимость с интерфейсом: базовый порядок используется
+   только как fallback, основные списки берутся из справочника ресурсов. */
+export const RESOURCE_ORDER = BASE_RESOURCE_ORDER;
 
 const monthsCache = new WeakMap();
 
