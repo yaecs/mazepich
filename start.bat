@@ -10,8 +10,8 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Start: http://localhost:8080
-echo API:   http://localhost:8080/api/health
+echo Открыть: http://localhost:8080
+echo API:      http://localhost:8080/api/health
 echo Хранилище: data\store.json
 node server.js
 pause

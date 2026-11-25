@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createSeedState, MONTHS, PROJECT_TODAY, scopedDepartments } from "../js/data.js";
 import {
   allMonths, consumptionDetail, applicableResources, tariffFor, scenarioSavings,
-  forecast, nextMonthKey, anomalyList, exportRows, recommendations, networkStats,
+  forecast, nextMonthKey, anomalyList, exportRows, recommendations, networkStats, isMyDepartmentTask,
 } from "../js/model.js";
 
 const state = createSeedState();
@@ -15,6 +15,8 @@ test("сид детерминирован и масштабируем: 36 мес
   assert.equal(state.meters.length, 360);
   assert.equal(PROJECT_TODAY, "2026-11-30");
   assert.deepEqual(createSeedState().departments[0], state.departments[0]);
+  assert.ok(state.tasks.some((t) => t.departmentId === "dep_001"));
+  assert.ok(state.tasks.some((t) => t.departmentId === "dep_002"));
 });
 
 test("нет двойного учёта газа и тепла", () => {
@@ -94,4 +96,13 @@ test("область данных по ролям ограничена", () => {
   const regional = createSeedState();
   regional.settings.userId = "u_regional";
   assert.equal(scopedDepartments(regional).length, 20);
+});
+
+test("фильтр «моё отделение» использует текущего пользователя, а не имя исполнителя", () => {
+  const employee = createSeedState();
+  employee.settings.userId = "u_employee";
+  assert.ok(isMyDepartmentTask(employee, { departmentId: "dep_002", assignee: "Любой исполнитель" }));
+  assert.ok(isMyDepartmentTask(employee, state.tasks.find((t) => t.departmentId === "dep_002")));
+  assert.ok(!isMyDepartmentTask(employee, { departmentId: "dep_003", assignee: "Иванова" }));
+  assert.ok(!isMyDepartmentTask(state, { departmentId: "dep_002", assignee: "Иванова" }));
 });

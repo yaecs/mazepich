@@ -20,6 +20,14 @@ export function uid(prefix = "id") {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-4)}`;
 }
 
+/* Дата по местному времени: toISOString() сдвигает дату на UTC. */
+export function localISODate(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export function fmt(value, digits = 0) {
   if (!Number.isFinite(value)) return "—";
   return new Intl.NumberFormat("ru-RU", {

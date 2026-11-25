@@ -4,10 +4,10 @@
    ============================================================ */
 
 import {
-  $, $$, esc, icon, fmt, money, pct, toast, uid, clamp, downloadFile, toCSV, debounce, deepClone,
+  $, $$, esc, icon, fmt, money, pct, toast, uid, clamp, downloadFile, toCSV, debounce, deepClone, localISODate,
 } from "./utils.js";
 import {
-  getState, updateState, replaceState, resetState, subscribe, snapshot,
+  getState, updateState, replaceState, resetState, subscribe, snapshot, currentUser,
   MONTHS, REGIONS, REGION_MAP, ROLES, ROLE_TABS, findDepartment, regionOf, STORAGE_KEY,
 } from "./data.js";
 import {
@@ -17,7 +17,7 @@ import {
 import {
   allMonths, tariffFor, meterFor, readingValue, consumptionForMeter,
   departmentStats, networkStats, monthlySeries, anomalyList, recommendations,
-  scenarioSavings, forecast, assistantAnswer, exportRows, nextMonthKey,
+  scenarioSavings, forecast, assistantAnswer, exportRows, nextMonthKey, isMyDepartmentTask,
   RESOURCE_ORDER,
 } from "./model.js";
 import { ENDPOINTS, openapiSpec, request, switchRole, initRemote, remoteStatus } from "./api.js";
@@ -49,7 +49,7 @@ const ui = {
   confirmCallback: null,
   resourceDep: null,
   resourceType: "all",
-  journalMonth: new Date().toISOString().slice(0, 7),
+  journalMonth: localISODate().slice(0, 7),
   journalFilter: "all",
   analyticsMonths: 12,
   dictTab: "objectTypes",
@@ -303,7 +303,7 @@ function renderDashboard() {
         <div class="list">${tasks.map((t) => `<div class="list-item">
           <div class="list-item__icon">${icon(t.type === "Поверка счётчика" ? "target" : "calendar")}</div>
           <div class="list-item__main"><div class="list-item__title">${esc(t.title)}</div><div class="list-item__meta">${esc(findDepartment(t.departmentId)?.name || "")} · ${esc(t.assignee)}</div></div>
-          <div class="list-item__right"><span class="chip ${t.dueDate < new Date().toISOString().slice(0, 10) ? "chip--red" : "chip--blue"}">${esc(t.dueDate.slice(5))}</span></div>
+          <div class="list-item__right"><span class="chip ${t.dueDate < localISODate() ? "chip--red" : "chip--blue"}">${esc(t.dueDate.slice(5))}</span></div>
         </div>`).join("") || `<div class="empty text-sm">Все работы выполнены</div>`}</div>
       </div>
       <div class="card">
@@ -443,7 +443,7 @@ function renderJournal() {
   const [y, m] = month.split("-").map(Number);
   const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const days = new Date(y, m, 0).getDate();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localISODate();
   const cells = Array.from({ length: firstDow }, () => `<div class="calendar__day is-empty"></div>`);
   for (let d = 1; d <= days; d += 1) {
     const date = `${month}-${String(d).padStart(2, "0")}`;
@@ -457,7 +457,7 @@ function renderJournal() {
     if (ui.journalFilter === "overdue") return !t.done && t.dueDate < today;
     if (ui.journalFilter === "upcoming") return !t.done && t.dueDate >= today;
     if (ui.journalFilter === "done") return t.done;
-    if (ui.journalFilter === "mine") return t.assignee.includes("Иванова");
+    if (ui.journalFilter === "mine") return isMyDepartmentTask(s, t);
     return true;
   }).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const reminders = s.tasks.filter((t) => !t.done && t.dueDate <= addDays(today, 7));
@@ -479,14 +479,14 @@ function renderJournal() {
           <span class="chip ${t.dueDate < today ? "chip--red" : "chip--amber"}">${esc(t.dueDate.slice(5))}</span></div>`).join("") || `<div class="text-sm text-muted">Напоминаний нет</div>`}
       </div>
       <div class="card news-card">
-        <div class="card__title">${icon("info")} Мелкие детали, которые важны</div>
+        <div class="card__title">${icon("info")} Практические меры</div>
         <div class="text-sm text-muted mt8">Поверка счётчика, закрытый доводчик, утечка в санузле и ночной режим терминала дают больший эффект, чем глобальные «умные» системы. Каждая работа привязана к объекту, исполнителю и сроку — это снижает трудозатраты на контроль подрядчиков.</div>
       </div>
     </div>
   </div>
   <div class="card mt12">
     <div class="card__head"><div class="card__title">${icon("file")} Список работ</div>
-      <div class="segmented">${[["all", "Все"], ["overdue", "Просрочено"], ["upcoming", "Плановые"], ["done", "Готово"]].map(([id, label]) => `<button class="${ui.journalFilter === id ? "is-active" : ""}" data-action="journal-filter" data-filter="${id}">${label}</button>`).join("")}</div>
+      <div class="segmented">${[["all", "Все"], ["overdue", "Просрочено"], ["upcoming", "Плановые"], ["done", "Готово"], ...(currentUser(s).departmentId ? [["mine", "Моё отделение"]] : [])].map(([id, label]) => `<button class="${ui.journalFilter === id ? "is-active" : ""}" data-action="journal-filter" data-filter="${id}">${label}</button>`).join("")}</div>
     </div>
     ${filtered.map((t) => `<div class="task-row ${t.done ? "is-done" : ""} ${!t.done && t.dueDate < today ? "is-overdue" : ""}">
       <button class="task-check" data-action="toggle-task" data-id="${t.id}" title="Отметить выполнение">${icon("check", 12)}</button>
@@ -501,7 +501,7 @@ function renderJournal() {
 function addDays(date, days) {
   const d = new Date(date);
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return localISODate(d);
 }
 
 function renderAnalytics() {
@@ -874,7 +874,7 @@ function renderModal() {
       ${field("Название", "title", t?.title || "", "text", "required")}
       ${selectField("Отделение", "departmentId", deptOptions(t?.departmentId || s.departments[0]?.id))}
       ${selectField("Тип работы", "type", options(s.dictionaries.works.map((w) => ({ value: w, label: w })), t?.type || s.dictionaries.works[0]))}
-      ${field("Срок (дата)", "dueDate", t?.dueDate || new Date().toISOString().slice(0, 10), "date")}
+      ${field("Срок (дата)", "dueDate", t?.dueDate || localISODate(), "date")}
       ${field("Исполнитель", "assignee", t?.assignee || "")}
       ${selectField("Приоритет", "priority", options([{ value: "Высокий", label: "Высокий" }, { value: "Средний", label: "Средний" }, { value: "Обычный", label: "Обычный" }], t?.priority || "Средний"))}
       <div class="full">${field("Заметка", "note", t?.note || "")}</div>

@@ -62,6 +62,13 @@ export function meterFor(state, depId, resource) {
   return state.meters.find((m) => m.departmentId === depId && m.resource === resource) || null;
 }
 
+/* Работа относится к «моему отделению» только по текущему пользователю,
+   без жёстко заданных имён исполнителей. */
+export function isMyDepartmentTask(state = getState(), task = {}) {
+  const user = currentUser(state);
+  return Boolean(user.departmentId && task.departmentId === user.departmentId);
+}
+
 export function readingAt(meter, month) {
   return meter?.readings?.find((r) => r.month === month) || null;
 }
@@ -440,7 +447,7 @@ export function recommendations(state = getState(), opts = {}) {
   });
 
   /* Правило солнцезащиты привязано к пользовательскому полю через его
-     свойство affects, а не к жёстко заданному идентификатору cf3. */
+     свойство affects, а не к жёстко заданному идентификатору поля. */
   const solarFields = (state.dictionaries.customFields || []).filter((f) => f.affects === "cooling" && f.type === "bool");
   const sunnyDeps = deps.filter((dep) => solarFields.some((f) => dep.custom?.[f.id] === true));
   const shadeSaving = sunnyDeps.reduce((sum, dep) => sum + sumParts(state, dep, months, "electricity", "cooling", 0.18) * price("electricity", dep), 0);

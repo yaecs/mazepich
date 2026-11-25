@@ -247,7 +247,9 @@ function makeTasks(departments) {
   const types = ["Уборка", "Техническое обслуживание", "Поверка счётчика", "Ремонт", "Проверка вентиляции", "Замена ламп"];
   const out = [];
   for (let i = 0; i < 72; i += 1) {
-    const dep = departments[(i * 7) % departments.length];
+    /* Первые две работы закрепляем за демо-отделениями ролей,
+       чтобы фильтр «Моё отделение» и напоминания были видны сразу. */
+    const dep = i < 2 ? departments[i] : departments[(i * 7) % departments.length];
     const offset = (i % 19) - 5;
     out.push({
       id: `task_${String(i + 1).padStart(3, "0")}`,
