@@ -1,0 +1,111 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Почта·Энерго API",
+    "version": "1.0.0",
+    "description": "Открытый API-фасад веб-сервиса энергоэффективности отделений почтовой связи. Реализация — js/api.js. Адаптер 1С подключается поверх функции request(), сохраняя контракт. Все данные синтетические."
+  },
+  "servers": [
+    { "url": "http://localhost:8080/api", "description": "Локальный запуск" }
+  ],
+  "tags": [
+    { "name": "objects", "description": "Отделения" },
+    { "name": "meters", "description": "Счётчики и показания" },
+    { "name": "analytics", "description": "Аналитика" },
+    { "name": "operations", "description": "Работы и справочники" },
+    { "name": "export", "description": "Выгрузки" }
+  ],
+  "paths": {
+    "/health": {
+      "get": { "tags": ["export"], "summary": "Проверка доступности и версия данных", "responses": { "200": { "description": "Сервис доступен" } } }
+    },
+    "/departments": {
+      "get": {
+        "tags": ["objects"], "summary": "Реестр отделений",
+        "parameters": [
+          { "name": "region", "in": "query", "schema": { "type": "string" }, "description": "Идентификатор региона" },
+          { "name": "type", "in": "query", "schema": { "type": "string" }, "description": "Тип объекта" }
+        ],
+        "responses": { "200": { "description": "Массив карточек отделений" } }
+      },
+      "post": { "tags": ["objects"], "summary": "Создать отделение", "responses": { "200": { "description": "Созданная карточка" } } }
+    },
+    "/departments/{id}": {
+      "get": { "tags": ["objects"], "summary": "Карточка отделения", "parameters": [{ "$ref": "#/components/parameters/DepartmentId" }], "responses": { "200": { "description": "Карточка" }, "404": { "description": "Не найдено" } } },
+      "patch": { "tags": ["objects"], "summary": "Обновить карточку", "parameters": [{ "$ref": "#/components/parameters/DepartmentId" }], "responses": { "200": { "description": "Обновлённая карточка" } } },
+      "delete": { "tags": ["objects"], "summary": "Удалить отделение", "parameters": [{ "$ref": "#/components/parameters/DepartmentId" }], "responses": { "200": { "description": "Удалено" } } }
+    },
+    "/meters": {
+      "get": {
+        "tags": ["meters"], "summary": "Счётчики и показания",
+        "parameters": [
+          { "name": "departmentId", "in": "query", "schema": { "type": "string" } },
+          { "name": "resource", "in": "query", "schema": { "type": "string", "enum": ["electricity", "heat", "water", "gas"] } }
+        ],
+        "responses": { "200": { "description": "Массив счётчиков" } }
+      }
+    },
+    "/readings": {
+      "post": {
+        "tags": ["meters"], "summary": "Добавить или обновить показание",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Reading" } } }
+        },
+        "responses": { "200": { "description": "Показание сохранено" }, "400": { "description": "Некорректные данные" }, "404": { "description": "Счётчик не найден" } }
+      }
+    },
+    "/analytics/summary": {
+      "get": {
+        "tags": ["analytics"], "summary": "Сводка по сети: расходы, удельные показатели, аномалии",
+        "parameters": [
+          { "name": "month", "in": "query", "schema": { "type": "string", "example": "2026-10" } },
+          { "name": "normalize", "in": "query", "schema": { "type": "boolean", "default": true }, "description": "Привести данные к эталонной погоде и загрузке" }
+        ],
+        "responses": { "200": { "description": "Сводка" } }
+      }
+    },
+    "/analytics/anomalies": {
+      "get": { "tags": ["analytics"], "summary": "Обнаруженные аномалии за 12 месяцев", "responses": { "200": { "description": "Список аномалий" } } }
+    },
+    "/recommendations": {
+      "get": { "tags": ["analytics"], "summary": "Рекомендации с оценкой эффекта в рублях", "responses": { "200": { "description": "Список рекомендаций" } } }
+    },
+    "/tasks": {
+      "get": { "tags": ["operations"], "summary": "Журнал эксплуатационных работ", "responses": { "200": { "description": "Список работ" } } },
+      "post": { "tags": ["operations"], "summary": "Создать работу", "responses": { "200": { "description": "Созданная работа" } } }
+    },
+    "/tasks/{id}": {
+      "patch": { "tags": ["operations"], "summary": "Изменить работу или отметить выполнение", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Обновлённая работа" }, "404": { "description": "Не найдено" } } }
+    },
+    "/dictionaries": {
+      "get": { "tags": ["operations"], "summary": "Настраиваемые справочники и тарифы", "responses": { "200": { "description": "Справочники" } } }
+    },
+    "/dictionaries/{kind}": {
+      "post": { "tags": ["operations"], "summary": "Добавить элемент справочника", "parameters": [{ "name": "kind", "in": "path", "required": true, "schema": { "type": "string", "enum": ["objectTypes", "equipment", "works", "customFields", "tariffs", "resources"] } }], "responses": { "200": { "description": "Добавленный элемент" }, "404": { "description": "Справочник не найден" } } }
+    },
+    "/export": {
+      "get": {
+        "tags": ["export"], "summary": "Выгрузка для 1С и Excel",
+        "parameters": [{ "name": "format", "in": "query", "schema": { "type": "string", "enum": ["csv", "json"], "default": "csv" } }],
+        "responses": { "200": { "description": "CSV-таблица или JSON-состояние" } }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "DepartmentId": { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Идентификатор отделения" }
+    },
+    "schemas": {
+      "Reading": {
+        "type": "object",
+        "required": ["meterId", "month", "value"],
+        "properties": {
+          "meterId": { "type": "string", "example": "meter_o1_electricity" },
+          "month": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "example": "2026-11" },
+          "value": { "type": "number", "minimum": 0, "example": 54321 }
+        }
+      }
+    }
+  }
+}
