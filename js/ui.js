@@ -17,7 +17,7 @@ import {
 import {
   allMonths, tariffFor, meterFor, readingValue, consumptionForMeter,
   departmentStats, networkStats, monthlySeries, anomalyList, recommendations,
-  scenarioSavings, forecast, assistantAnswer, exportRows, nextMonthKey, isMyDepartmentTask, valueForEveryone,
+  scenarioSavings, forecast, assistantAnswer, exportRows, energyPassportRows, nextMonthKey, isMyDepartmentTask, valueForEveryone,
   RESOURCE_ORDER,
 } from "./model.js";
 import { ENDPOINTS, openapiSpec, request, switchRole, initRemote, remoteStatus } from "./api.js";
@@ -178,7 +178,7 @@ function renderTopbar() {
 }
 
 function renderFooter() {
-  $("#app-footer").innerHTML = `Данные синтетические и хранятся только в вашем браузере (localStorage · <code>${STORAGE_KEY}</code>). Нормативная база: 261-ФЗ, ГОСТ Р ИСО 50001. Версия MVP 1.0.`;
+  $("#app-footer").innerHTML = `Данные синтетические. Общее хранилище — сервер (<code>data/store.json</code>), <code>${STORAGE_KEY}</code> — кэш и офлайн-режим. Нормативная база: 261-ФЗ, ГОСТ Р ИСО 50001.`;
 }
 
 /* ------------------------------ views -------------------------------- */
@@ -795,7 +795,8 @@ function renderDrawer() {
   }
   root.innerHTML = `<div class="drawer-overlay" data-action="close-drawer"></div>
     <aside class="drawer"><div class="drawer__head"><div><h2>${esc(dep.name)}</h2><div class="text-muted text-sm">${esc(REGION_MAP[dep.regionId]?.name || "")} · ${esc(dep.address)}</div></div>
-      <button class="icon-btn" data-action="close-drawer">${icon("close")}</button></div>
+      <div class="row"><button class="btn btn--sm" data-action="export-passport" data-id="${dep.id}">${icon("file", 13)} Энергопаспорт</button>
+      <button class="icon-btn" data-action="close-drawer">${icon("close")}</button></div></div>
       <div class="drawer__body"><div class="tabs">${tabs.map(([id, label]) => `<button class="${ui.drawerTab === id ? "is-active" : ""}" data-action="drawer-tab" data-tab="${id}">${label}</button>`).join("")}</div>${body}</div></aside>`;
 }
 
@@ -1222,6 +1223,14 @@ document.addEventListener("click", async (e) => {
     toast("CSV выгружен");
     return;
   }
+  if (action === "export-passport") {
+    const dep = findDepartment(el.dataset.id);
+    if (!dep) return;
+    const rows = energyPassportRows(s, dep);
+    downloadFile(`energy-passport-${dep.id}.csv`, "\uFEFF" + toCSV(rows), "text/csv;charset=utf-8");
+    toast("Заготовка энергопаспорта выгружена");
+    return;
+  }
   if (action === "export-json") {
     downloadFile("postenergy-state.json", JSON.stringify(snapshot(), null, 2), "application/json");
     toast("JSON выгружен");
@@ -1236,7 +1245,7 @@ document.addEventListener("click", async (e) => {
   if (action === "apply-import") {
     try {
       const parsed = JSON.parse($("#import-json").value);
-      if (parsed.version !== 1 || !Array.isArray(parsed.departments)) throw new Error("Неверный формат");
+      if (parsed.version !== 2 || !Array.isArray(parsed.departments)) throw new Error("Неверный формат");
       replaceState(parsed);
       closeModal();
       toast("Данные импортированы");

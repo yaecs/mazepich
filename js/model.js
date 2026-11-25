@@ -633,6 +633,34 @@ export function assistantAnswer(state = getState(), question = "") {
   return `Сейчас в области данных «${f.user.name}» расход за ${monthLabel(f.month)} составляет ${money(f.net.totals.cost)}, потенциал экономии — ${money(f.recs.reduce((a, r) => a + r.saving, 0))}/год. Я объясняю только цифры, вычисленные сервисом. ${source}`;
 }
 
+/** Заготовка энергопаспорта отделения: реквизиты и EnPI за 12 месяцев. */
+export function energyPassportRows(state = getState(), dep) {
+  if (!dep) return [];
+  const months = allMonths(state).slice(-12);
+  const stats = months.map((m) => departmentStats(state, dep, m, { months }));
+  const last = stats.at(-1);
+  const avgPerM2 = stats.reduce((a, s) => a + s.perM2, 0) / Math.max(1, stats.length);
+  const avgPerVisitor = stats.reduce((a, s) => a + s.perVisitor, 0) / Math.max(1, stats.length);
+  const rows = [
+    ["Раздел", "Показатель", "Значение", "Ед."],
+    ["Общие сведения", "Объект", dep.name, ""],
+    ["Общие сведения", "Адрес", `${regionOf(dep).name}, ${dep.address || ""}`, ""],
+    ["Общие сведения", "Площадь", dep.area, "м²"],
+    ["Общие сведения", "Этажность", dep.floors ?? "", "эт."],
+    ["Общие сведения", "Режим работы", dep.schedule || "", ""],
+    ["Общие сведения", "Ответственный", dep.responsible || "", ""],
+    ["Общие сведения", "Энергопаспорт №", dep.custom?.passport || "", ""],
+    ["Общие сведения", "Год капремонта", dep.custom?.renovationYear ?? "", ""],
+    ["Нормативная база", "261-ФЗ, ГОСТ Р ИСО 50001", "учёт, EnPI, цикл PDCA", ""],
+    ["EnPI", "Средний расход на площадь", avgPerM2.toFixed(2), "₽/м²/мес"],
+    ["EnPI", "Средний расход на посетителя", avgPerVisitor.toFixed(2), "₽/чел./мес"],
+    ["EnPI", "Отклонение последнего месяца от модели", last ? last.deviation.toFixed(1) : "", "%"],
+    ["Период", "Месяц", "Стоимость, ₽", "Отклонение, %"],
+  ];
+  stats.forEach((s, i) => rows.push(["Период", months[i], s.cost.toFixed(2), s.deviation.toFixed(1)]));
+  return rows;
+}
+
 export function exportRows(state = getState()) {
   const months = allMonths(state);
   const rows = [["Месяц", "Отделение", "Регион", "Ресурс", "Потребление", "Ед.", "Тариф", "Стоимость, ₽", "Ожидалось", "Отклонение, %", "Приведённое", "Качество"]];

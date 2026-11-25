@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createSeedState, MONTHS, PROJECT_TODAY, scopedDepartments } from "../js/data.js";
 import {
   allMonths, consumptionDetail, applicableResources, tariffFor, scenarioSavings,
-  forecast, nextMonthKey, anomalyList, exportRows, recommendations, networkStats, isMyDepartmentTask, valueForEveryone,
+  forecast, nextMonthKey, anomalyList, exportRows, energyPassportRows, recommendations, networkStats, isMyDepartmentTask, valueForEveryone,
 } from "../js/model.js";
 
 const state = createSeedState();
@@ -77,6 +77,15 @@ test("аномалии находят заданный скачок и объя�
   assert.ok(spike, "заданный скачок должен быть найден");
   assert.ok(spike.reason.length > 10);
   assert.ok(["высокая", "средняя", "низкая"].includes(spike.confidence));
+});
+
+test("заготовка энергопаспорта содержит реквизиты, EnPI и 12 периодов", () => {
+  const dep = state.departments[0];
+  const rows = energyPassportRows(state, dep);
+  assert.deepEqual(rows[0], ["Раздел", "Показатель", "Значение", "Ед."]);
+  assert.ok(rows.some((r) => r[1] === "261-ФЗ, ГОСТ Р ИСО 50001"));
+  assert.ok(rows.some((r) => r[1] === "Средний расход на площадь"));
+  assert.equal(rows.filter((r) => r[0] === "Период" && r[1].startsWith("20")).length, 12);
 });
 
 test("сводка и экспорт не содержат NaN", () => {
