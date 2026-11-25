@@ -212,7 +212,10 @@ export async function request(method, path, body = null) {
 
 export async function login(loginName, password) {
   const result = await request("POST", "/login", { login: loginName, password });
-  if (result.status === 200 && result.data?.token) saveToken(result.data.token);
+  if (result.status === 200 && result.data?.token) {
+    clearTimeout(syncTimer);
+    saveToken(result.data.token);
+  }
   return result;
 }
 
@@ -278,7 +281,10 @@ export async function initRemote() {
 subscribe((s) => {
   if (!remoteReady || applyingRemote || !token()) return;
   clearTimeout(syncTimer);
+  const scheduledToken = token();
   syncTimer = setTimeout(async () => {
+    /* Роль могла смениться, пока запись была отложена: не шлём старым токеном. */
+    if (token() !== scheduledToken) return;
     const result = await request("PUT", "/state", s);
     syncError = result.status === 200 ? null : (result.data?.error || "Не удалось синхронизировать изменения");
   }, 350);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createSeedState, MONTHS, PROJECT_TODAY, scopedDepartments } from "../js/data.js";
 import {
   allMonths, consumptionDetail, applicableResources, tariffFor, scenarioSavings,
-  forecast, nextMonthKey, anomalyList, exportRows, recommendations, networkStats, isMyDepartmentTask,
+  forecast, nextMonthKey, anomalyList, exportRows, recommendations, networkStats, isMyDepartmentTask, valueForEveryone,
 } from "../js/model.js";
 
 const state = createSeedState();
@@ -96,6 +96,23 @@ test("область данных по ролям ограничена", () => {
   const regional = createSeedState();
   regional.settings.userId = "u_regional";
   assert.equal(scopedDepartments(regional).length, 20);
+});
+
+test("польза для всех считается из состояния и ограничивается по ролям", () => {
+  const everyone = valueForEveryone(state);
+  assert.equal(everyone.departments, 120);
+  assert.equal(everyone.meters, 360);
+  assert.ok(everyone.autoHoursPerMonth > 0);
+  assert.ok(everyone.contractorTasks > 0);
+  assert.ok(everyone.laborHours > 0);
+  assert.ok(everyone.terminalVisits > 0);
+  assert.ok(Number.isFinite(everyone.avgSlaHours));
+
+  const employee = createSeedState();
+  employee.settings.userId = "u_employee";
+  const own = valueForEveryone(employee);
+  assert.equal(own.departments, 1);
+  assert.equal(own.meters, 3);
 });
 
 test("фильтр «моё отделение» использует текущего пользователя, а не имя исполнителя", () => {

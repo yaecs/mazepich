@@ -17,7 +17,7 @@ import {
 import {
   allMonths, tariffFor, meterFor, readingValue, consumptionForMeter,
   departmentStats, networkStats, monthlySeries, anomalyList, recommendations,
-  scenarioSavings, forecast, assistantAnswer, exportRows, nextMonthKey, isMyDepartmentTask,
+  scenarioSavings, forecast, assistantAnswer, exportRows, nextMonthKey, isMyDepartmentTask, valueForEveryone,
   RESOURCE_ORDER,
 } from "./model.js";
 import { ENDPOINTS, openapiSpec, request, switchRole, initRemote, remoteStatus } from "./api.js";
@@ -208,6 +208,7 @@ function renderDashboard() {
   const series = monthlySeries(s, { months, normalize });
   const recs = recommendations(s, { months });
   const anomalies = anomalyList(s, months);
+  const everyone = valueForEveryone(s, { anomalies });
   const tasks = s.tasks.filter((t) => !t.done).sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 5);
   const labels = series.map((r) => monthLabel(r.month));
   const sparkCost = series.map((r) => r.cost);
@@ -255,6 +256,21 @@ function renderDashboard() {
     ${kpiCard("Удельно на посетителя", money(net.totals.perVisitor, 1), "/чел.", 0, "users", [], "#4fd1c5")}
     ${kpiCard("Аномалии", String(net.totals.anomalies), "за месяц", 0, "target", [], "#ff6b6b")}
     ${kpiCard("Вода", fmt(net.byResource.water, 0), "м³", 0, "water", [], "#4fd1c5")}
+  </div>
+
+  <div class="grid grid--kpi mt12">
+    <div class="card"><div class="card__title">${icon("bolt")} Эксплуатация</div>
+      <div class="mt8"><b>${fmt(everyone.autoHoursPerMonth)} ч/мес</b></div>
+      <div class="text-sm text-muted">Автосбор вместо ручного обхода ${fmt(everyone.meters)} счётчиков (по 6 мин на каждый).</div></div>
+    <div class="card"><div class="card__title">${icon("file")} Подрядчики</div>
+      <div class="mt8"><b>${fmt(everyone.contractorTasks)} заданий · SLA ${fmt(everyone.avgSlaHours)} ч</b></div>
+      <div class="text-sm text-muted">Срок, исполнитель и фото-подтверждение привязаны к каждой работе.</div></div>
+    <div class="card"><div class="card__title">${icon("shield")} Безопасность</div>
+      <div class="mt8"><b>${fmt(everyone.safetySignals)} сигналов</b></div>
+      <div class="text-sm text-muted">Просроченные поверки и аномалии воды: возможные утечки и неисправности.</div></div>
+    <div class="card"><div class="card__title">${icon("users")} ИТ и HR</div>
+      <div class="mt8"><b>${fmt(everyone.terminalVisits)} визитов · ${fmt(everyone.laborHours, 0)} ч</b></div>
+      <div class="text-sm text-muted">Нагрузка на терминалы и плановое время обходов по открытым работам.</div></div>
   </div>
 
   <div class="grid grid--main mt12">

@@ -5,7 +5,7 @@
    ============================================================ */
 
 import {
-  MONTHS, REGION_MAP, getState, findDepartment, regionOf, scopedDepartments, resourceMeta, currentUser,
+  MONTHS, REGION_MAP, PROJECT_TODAY, getState, findDepartment, regionOf, scopedDepartments, resourceMeta, currentUser,
 } from "./data.js";
 import {
   RESOURCE_META, SEASONS, climate, monthNumber, monthLabel, seasonOf, daysInMonth,
@@ -305,6 +305,38 @@ export function networkStats(state, month, opts = {}) {
   totals.perVisitor = (opts.normalize ? totals.normalizedCost : totals.cost) / Math.max(1, totals.visitors);
   totals.deviation = totals.expectedCost > 0 ? (totals.cost - totals.expectedCost) / totals.expectedCost * 100 : 0;
   return { stats, totals, byResource, months, scope: { departments: deps.length, role: currentUser(state).role } };
+}
+
+/**
+ * Цифры для сюжета «польза для всех»: эксплуатация, подрядчики,
+ * безопасность, ИТ и HR. Все значения считаются из состояния, а не заданы текстом.
+ */
+export function valueForEveryone(state = getState(), opts = {}) {
+  const deps = scopedDepartments(state);
+  const ids = new Set(deps.map((d) => d.id));
+  const open = state.tasks.filter((t) => ids.has(t.departmentId) && !t.done);
+  const overdue = open.filter((t) => t.dueDate < PROJECT_TODAY);
+  const contractor = open.filter((t) => t.contractor && t.contractor !== "Своими силами");
+  const meters = state.meters.filter((m) => ids.has(m.departmentId));
+  const anomalies = opts.anomalies || anomalyList(state, allMonths(state).slice(-12));
+  const month = allMonths(state).at(-1);
+  const terminalVisits = deps.reduce((sum, d) => sum + (d.visitorsByMonth?.[month] || d.visitorsPerDay || 0), 0);
+  const waterSignals = anomalies.filter((a) => a.level === "high" && /Вода/.test(a.reason)).length;
+  const checkSignals = overdue.filter((t) => /поверк|проверк/i.test(t.type)).length;
+  return {
+    departments: deps.length,
+    meters: meters.length,
+    /* Допущение MVP: ручное снятие показаний занимает 6 минут на счётчик. */
+    autoHoursPerMonth: Math.round(meters.length * 6 / 60),
+    openTasks: open.length,
+    overdueTasks: overdue.length,
+    contractorTasks: contractor.length,
+    avgSlaHours: contractor.length
+      ? contractor.reduce((sum, t) => sum + (t.slaHours || 0), 0) / contractor.length : 0,
+    laborHours: open.reduce((sum, t) => sum + (t.laborMinutes || 0), 0) / 60,
+    safetySignals: waterSignals + checkSignals,
+    terminalVisits,
+  };
 }
 
 export function monthlySeries(state, opts = {}) {
