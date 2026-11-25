@@ -186,3 +186,11 @@ test("ограниченная роль не стирает чужие отде�
   assert.equal(all.data.items.find((d) => d.id === "dep_002").phone, "+7 900 111-22-33");
   assert.notEqual(all.data.items.find((d) => d.id === "dep_003").name, "Чужое");
 });
+
+test("openapi.json описывает реальные HTTP-маршруты", () => {
+  const spec = JSON.parse(fs.readFileSync(path.join(root, "openapi.json"), "utf8"));
+  assert.equal(spec.openapi, "3.0.3");
+  for (const route of ["/login", "/departments", "/meters", "/readings", "/ocr", "/analytics/anomalies", "/recommendations", "/assistant", "/export", "/state"]) {
+    assert.ok(spec.paths[route], `отсутствует маршрут ${route}`);
+  }
+});
