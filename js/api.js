@@ -33,7 +33,7 @@ export const ENDPOINTS = [
   { method: "POST", path: "/ocr", desc: "Распознавание фото (подтверждение человеком обязательно)" },
   { method: "GET", path: "/analytics/summary?month=&normalize=", desc: "Сводка по сети и отделениям" },
   { method: "GET", path: "/analytics/series", desc: "Месячные ряды факта и модели" },
-  { method: "GET", path: "/analytics/anomalies", desc: "Аномалии четырьмя методами с причиной и ₽" },
+  { method: "GET", path: "/analytics/anomalies?limit=&offset=", desc: "Аномалии четырьмя методами с причиной и ₽, с пагинацией" },
   { method: "GET", path: "/recommendations", desc: "Рекомендации с эффектом в ₽/год" },
   { method: "POST", path: "/scenario", desc: "Сценарное моделирование" },
   { method: "GET", path: "/forecast", desc: "Прогноз с доверительным диапазоном" },

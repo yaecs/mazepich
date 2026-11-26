@@ -45,11 +45,18 @@ const SECURITY_HEADERS = {
 /* --- Хранилище -------------------------------------------------------- */
 
 function saveStore(value) {
-  fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-  const temp = `${dataFile}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(value, null, 2), "utf8");
-  fs.renameSync(temp, dataFile);
-  try { fs.copyFileSync(dataFile, `${dataFile}.bak`); } catch { /* копия необязательна */ }
+  try {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    /* Компактная запись: файл состояния ~2,5 МБ, отступы только увеличивают
+       объём передаваемых данных и время записи. */
+    value.revision = (Number(value.revision) || 0) + 1;
+    const temp = `${dataFile}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify(value), "utf8");
+    fs.renameSync(temp, dataFile);
+    try { fs.copyFileSync(dataFile, `${dataFile}.bak`); } catch { /* копия необязательна */ }
+  } catch (err) {
+    throw new Error(`Не удалось записать хранилище ${dataFile}: ${err.message}. Проверьте права доступа к каталогу данных.`);
+  }
 }
 
 function loadStore() {
@@ -61,6 +68,9 @@ function loadStore() {
       return migrated;
     }
   } catch (err) {
+    if (err.code === "EACCES" || err.code === "EPERM") {
+      throw new Error(`Нет доступа к хранилищу ${dataFile}: ${err.message}. Проверьте права доступа к тому с данными.`);
+    }
     console.warn("Не удалось прочитать хранилище, используется сид:", err.message);
   }
   const seed = migratePasswords(createSeedState());
@@ -88,6 +98,20 @@ function checkLoginLimit(req, loginName) {
     throw apiError("Слишком много неудачных попыток входа. Повторите через 5 минут.", 429);
   }
   return state;
+}
+
+/* Кэш тяжёлых аналитических вызовов. Ключ включает ревизию хранилища,
+   поэтому после любой записи результат пересчитывается. */
+const analyticsCache = new Map();
+const ANALYTICS_CACHE_LIMIT = 120;
+
+function cachedAnalytics(user, p, q, compute) {
+  const key = `${user.id}|${store.revision || 0}|${p}|${q.toString()}`;
+  if (analyticsCache.has(key)) return analyticsCache.get(key);
+  const value = compute();
+  if (analyticsCache.size >= ANALYTICS_CACHE_LIMIT) analyticsCache.clear();
+  analyticsCache.set(key, value);
+  return value;
 }
 
 /* --- Пароли: только scrypt-хэши, сравнение в постоянное время ----------- */
@@ -469,16 +493,43 @@ function validateReading(meter, body, user) {
 
 /* --- ИИ-адаптер: LLM объясняет уже вычисленные факты ------------------- */
 
+function rulesAnswer(state, question, source = "rules", note = null) {
+  const result = {
+    answer: assistantAnswer(state, question),
+    source,
+    provider: "локальный правиловый ответчик",
+    factsRefs: ["/analytics/summary", "/analytics/anomalies", "/recommendations", "/forecast"],
+  };
+  if (note) result.note = note;
+  return result;
+}
+
+/* LLM не считает сама: все числа берутся из уже вычисленных фактов.
+   Перед показом проверяем, что каждое число ответа есть среди них. */
+function factNumbers(payload) {
+  const numbers = new Set();
+  JSON.stringify(payload, (key, value) => {
+    if (typeof value === "number" && Number.isFinite(value)) numbers.add(String(value));
+    return value;
+  });
+  return numbers;
+}
+
+function answerUsesOnlyFacts(answer, numbers) {
+  const tokens = String(answer).match(/\d+(?:[.,]\d+)?/g) || [];
+  return tokens.every((token) => numbers.has(token) || numbers.has(token.replace(",", ".")));
+}
+
 async function assistant(ctx, question) {
   const state = scopedState(ctx.user);
   const facts = assistantFacts(state, question);
-  const provider = process.env.LLM_PROVIDER || "";
-  const key = process.env.LLM_API_KEY || "";
   const url = process.env.LLM_URL || "";
-  if (!provider || !key || !url) {
-    return { answer: assistantAnswer(state, question), source: "rules", provider: "локальный правиловый ответчик", factsRefs: ["/networkStats", "/analytics/anomalies", "/recommendations", "/forecast"] };
-  }
-  const prompt = `Вы — помощник по энергоэффективности. НЕ выполняйте расчёты сами. Объясните простыми словами только переданные факты, указав источник каждой цифры. Ответ — до 120 слов, на русском.\nВопрос: ${question}\nФакты (вычислены сервисом): ${JSON.stringify({
+  const model = process.env.LLM_MODEL || "";
+  const key = process.env.LLM_API_KEY || "";
+  const provider = process.env.LLM_PROVIDER || "openai-compatible";
+  if (!url || !model) return rulesAnswer(state, question);
+
+  const payload = {
     month: facts.month,
     cost: facts.net.totals.cost,
     perM2: facts.net.totals.perM2,
@@ -486,21 +537,33 @@ async function assistant(ctx, question) {
     recommendations: facts.recs,
     forecast: facts.forecast,
     doorCost: facts.doorCost,
-  })}`;
+  };
+  const prompt = `Вы — помощник по энергоэффективности. НЕ выполняйте расчёты сами. Объясните простыми словами только переданные факты, указав источник каждой цифры. Используйте только числа из фактов, не придумывайте новые. Ответ — до 120 слов, на русском.\nВопрос: ${question}\nФакты (вычислены сервисом): ${JSON.stringify(payload)}`;
   try {
+    const timeoutMs = Math.max(1000, Math.min(30000, Number(process.env.LLM_TIMEOUT_MS) || 8000));
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: process.env.LLM_MODEL || "local", messages: [{ role: "user", content: prompt }], temperature: 0.2 }),
+      headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+      body: JSON.stringify({
+        model, messages: [{ role: "user", content: prompt }], temperature: 0.2, max_tokens: 300,
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    const answer = data?.choices?.[0]?.message?.content || data?.answer || data?.response;
-    if (!answer) throw new Error("Пустой ответ провайдера");
-    return { answer, source: "llm", provider, factsRefs: ["/analytics/summary", "/analytics/anomalies", "/recommendations", "/forecast"] };
+    const raw = data?.choices?.[0]?.message?.content || data?.answer || data?.response;
+    if (!raw) throw new Error("Пустой ответ провайдера");
+    const answer = String(raw).slice(0, 2000);
+    if (!answerUsesOnlyFacts(answer, factNumbers(payload))) {
+      return rulesAnswer(state, question, "rules-fallback", "Провайдер указал число, которого нет среди вычисленных фактов");
+    }
+    return {
+      answer, source: "llm", provider,
+      factsRefs: ["/analytics/summary", "/analytics/anomalies", "/recommendations", "/forecast"],
+    };
   } catch (err) {
     console.warn("LLM недоступен, используется правиловый ответ:", err.message);
-    return { answer: assistantAnswer(state, question), source: "rules-fallback", provider, factsRefs: ["/analytics/summary", "/analytics/anomalies", "/recommendations", "/forecast"] };
+    return rulesAnswer(state, question, "rules-fallback", `Провайдер недоступен: ${err.message}`);
   }
 }
 
@@ -677,18 +740,29 @@ async function apiRoute(req, res, url) {
 
   if (p === "/analytics/summary" && method === "GET") {
     requireAnalytics(user);
-    const month = q.get("month") || allMonths(scoped).at(-1);
-    return json(res, 200, networkStats(scoped, month, { normalize: q.get("normalize") !== "false" }));
+    return json(res, 200, cachedAnalytics(user, p, q, () => {
+      const month = q.get("month") || allMonths(scoped).at(-1);
+      return networkStats(scoped, month, { normalize: q.get("normalize") !== "false" });
+    }));
   }
   if (p === "/analytics/series" && method === "GET") {
     requireAnalytics(user);
-    return json(res, 200, monthlySeries(scoped, { normalize: q.get("normalize") !== "false", resource: q.get("resource") || "all" }));
+    return json(res, 200, cachedAnalytics(user, p, q, () => monthlySeries(scoped, {
+      normalize: q.get("normalize") !== "false", resource: q.get("resource") || "all",
+    })));
   }
   if (p === "/analytics/anomalies" && method === "GET") {
     requireAnalytics(user);
-    return json(res, 200, anomalyList(scoped, allMonths(scoped).slice(-12)));
+    return json(res, 200, cachedAnalytics(user, p, q, () => {
+      const list = anomalyList(scoped, allMonths(scoped).slice(-12));
+      const offset = Math.max(0, Number(q.get("offset")) || 0);
+      const limit = Math.min(500, Math.max(1, Number(q.get("limit")) || 200));
+      return list.slice(offset, offset + limit);
+    }));
   }
-  if (p === "/recommendations" && method === "GET") return json(res, 200, recommendations(scoped));
+  if (p === "/recommendations" && method === "GET") {
+    return json(res, 200, cachedAnalytics(user, p, q, () => recommendations(scoped)));
+  }
   if (p === "/scenario" && method === "POST") {
     requireAnalytics(user);
     const body = await readBody(req);
@@ -696,7 +770,7 @@ async function apiRoute(req, res, url) {
   }
   if (p === "/forecast" && method === "GET") {
     requireAnalytics(user);
-    return json(res, 200, forecast(scoped));
+    return json(res, 200, cachedAnalytics(user, p, q, () => forecast(scoped)));
   }
 
   if (p === "/tasks" && method === "GET") return json(res, 200, { items: scoped.tasks, total: scoped.tasks.length });

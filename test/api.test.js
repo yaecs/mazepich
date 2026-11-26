@@ -273,6 +273,27 @@ test("существующее показание не перезаписыва�
   assert.ok(activity.data.activity.some((a) => a.text.includes("Показание") && a.text.includes("2026-10")));
 });
 
+test("кэш аналитики инвалидируется после изменения данных", async () => {
+  const admin = await login("admin");
+  const before = await call("/analytics/summary?month=2026-11", { token: admin });
+  const area = before.data.totals.area;
+  const dep = await call("/departments/dep_001", { token: admin });
+  const patch = await call("/departments/dep_001", {
+    method: "PATCH", token: admin, body: { area: dep.data.area + 1 },
+  });
+  assert.equal(patch.status, 200);
+  const after = await call("/analytics/summary?month=2026-11", { token: admin });
+  assert.equal(after.data.totals.area, area + 1);
+});
+
+test("хранилище сериализуется компактно", async () => {
+  const admin = await login("admin");
+  await call("/state", { method: "PUT", token: admin, body: { settings: { month: "2026-09" } } });
+  const raw = fs.readFileSync(dataFile, "utf8");
+  assert.ok(raw.includes('"departments"'), "в файле должно быть состояние");
+  assert.ok(!raw.includes('\n  "'), "ожидалась компактная запись без отступов");
+});
+
 test("openapi.json описывает реальные HTTP-маршруты", () => {
   const spec = JSON.parse(fs.readFileSync(path.join(root, "openapi.json"), "utf8"));
   assert.equal(spec.openapi, "3.0.3");
