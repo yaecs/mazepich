@@ -199,6 +199,9 @@ label.field > span { display: block; color: var(--muted); font-size: 11.5px; mar
 .page-head p { margin: 0; color: var(--muted); font-size: 12.5px; max-width: 760px; }
 .page-head__tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
+.quickbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.quickbar .row { gap: 8px; }
+
 .grid { display: grid; gap: 14px; }
 .grid--kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

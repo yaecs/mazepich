@@ -266,6 +266,15 @@ function renderDashboard() {
     ${kpiCard("Тепло", fmt(net.byResource.heat, 1), "Гкал", 0, "flame", [], "#ff6b6b")}
     ${kpiCard("Потенциал экономии", money(recs.reduce((a, r) => a + r.saving, 0) / 12), "/мес", 0, "bulb", [], "#37d39b")}
   </div>
+  <div class="quickbar card mt12">
+    <div><div class="strong text-sm">Быстрые действия</div><div class="text-muted text-sm">Два касания от главной страницы: показание, фото, отметка работы.</div></div>
+    <div class="row">
+      <button class="btn btn--sm btn--primary" data-action="new-reading">${icon("plus", 13)} Показание</button>
+      <button class="btn btn--sm" data-action="new-reading-photo">${icon("upload", 13)} Фото счётчика</button>
+      <button class="btn btn--sm" data-action="tab" data-tab="journal">${icon("check", 13)} Отметить работу</button>
+    </div>
+  </div>
+
   <div class="grid grid--kpi mt12">
     ${kpiCard("Удельно на м²", money(net.totals.perM2, 1), "/м²", 0, "building", [], "#a98bff")}
     ${kpiCard("Удельно на посетителя", money(net.totals.perVisitor, 1), "/чел.", 0, "users", [], "#4fd1c5")}
@@ -344,7 +353,7 @@ function renderDashboard() {
       <div class="card">
         <div class="card__head"><div class="card__title">${icon("calendar")} Ближайшие работы</div><span class="chip chip--amber">${s.tasks.filter((t) => !t.done).length}</span></div>
         <div class="list">${tasks.map((t) => `<div class="list-item">
-          <div class="list-item__icon">${icon(t.type === "Поверка счётчика" ? "target" : "calendar")}</div>
+          ${canEdit() ? `<button class="task-check" data-action="toggle-task" data-id="${t.id}" aria-label="Отметить работу выполненной">${icon("check", 12)}</button>` : `<div class="list-item__icon">${icon(t.type === "Поверка счётчика" ? "target" : "calendar")}</div>`}
           <div class="list-item__main"><div class="list-item__title">${esc(t.title)}</div><div class="list-item__meta">${esc(findDepartment(t.departmentId)?.name || "")} · ${esc(t.assignee)}</div></div>
           <div class="list-item__right"><span class="chip ${t.dueDate < localISODate() ? "chip--red" : "chip--blue"}">${esc(t.dueDate.slice(5))}</span></div>
         </div>`).join("") || `<div class="empty text-sm">Все работы выполнены</div>`}</div>
@@ -1189,6 +1198,11 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (action === "new-reading") { openModal("reading"); return; }
+  if (action === "new-reading-photo") {
+    openModal("reading", { photoFirst: true });
+    setTimeout(() => document.querySelector('#modal-form [data-action="ocr-input"]')?.click(), 60);
+    return;
+  }
   if (action === "edit-reading") { openModal("reading", { meterId: el.dataset.meter, month: el.dataset.month }); return; }
   if (action === "save-reading") { await saveReading(); return; }
   if (action === "new-task") { openModal("task"); return; }
