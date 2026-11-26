@@ -7,7 +7,7 @@ import {
   $, $$, esc, icon, fmt, money, pct, toast, uid, clamp, downloadFile, toCSV, debounce, deepClone, localISODate,
 } from "./utils.js";
 import {
-  getState, updateState, replaceState, resetState, subscribe, snapshot, currentUser,
+  getState, updateState, replaceState, subscribe, snapshot, currentUser, createSeedState,
   MONTHS, REGIONS, REGION_MAP, ROLES, ROLE_TABS, findDepartment, regionOf, STORAGE_KEY,
 } from "./data.js";
 import {
@@ -20,7 +20,7 @@ import {
   scenarioSavings, forecast, assistantAnswer, exportRows, energyPassportRows, nextMonthKey, isMyDepartmentTask, valueForEveryone,
   RESOURCE_ORDER,
 } from "./model.js";
-import { ENDPOINTS, openapiSpec, request, switchRole, initRemote, remoteStatus } from "./api.js";
+import { ENDPOINTS, openapiSpec, request, switchRole, initRemote, remoteStatus, refreshState } from "./api.js";
 import { sparkline, lineChart, barChart, heatColor } from "./charts.js";
 
 /* ---------------------- локальное состояние UI ----------------------- */
@@ -61,7 +61,22 @@ const ui = {
 function state() { return getState(); }
 function role() { return state().settings.role || "admin"; }
 function allowed(tab) { return (ROLE_TABS[role()] || []).includes(tab); }
-function canEdit() { return ["admin", "facility", "manager"].includes(role()); }
+/* Все роли могут вести своё отделение; создание/удаление отделений — только
+   администратор, служба эксплуатации и региональный менеджер. */
+function canEdit() { return ["admin", "facility", "regional", "manager", "employee"].includes(role()); }
+function canManageDepartments() { return ["admin", "facility", "regional"].includes(role()); }
+
+/** Точечное REST-изменение: сервер проверяет права и корректность данных. */
+async function mutate(method, path, body, successText) {
+  const result = await request(method, path, body);
+  if (result.status >= 400) {
+    toast(result.data?.error || "Не удалось сохранить изменения", "err");
+    return null;
+  }
+  await refreshState();
+  if (successText) toast(successText);
+  return result.data;
+}
 
 function applyTheme() {
   document.documentElement.dataset.theme = state().settings.theme === "light" ? "light" : "dark";
@@ -152,7 +167,7 @@ function renderSidebar() {
         <div class="mini-panel__value">${money(saving)}</div>
         <div class="mini-panel__bar"><i style="width:${clamp(saving / 1e7 * 100, 8, 100)}%"></i></div>
       </div>
-      <div class="sidebar__hint">Синтетические данные · 8 отделений · ${allMonths(s).length} мес. · расчёты локально</div>
+      <div class="sidebar__hint">Синтетические данные · ${s.departments.length} отделений в области доступа · ${allMonths(s).length} мес. · расчёты сервера</div>
     </div>`;
 }
 
@@ -251,12 +266,33 @@ function renderDashboard() {
     ${kpiCard("Тепло", fmt(net.byResource.heat, 1), "Гкал", 0, "flame", [], "#ff6b6b")}
     ${kpiCard("Потенциал экономии", money(recs.reduce((a, r) => a + r.saving, 0) / 12), "/мес", 0, "bulb", [], "#37d39b")}
   </div>
+  <div class="quickbar card mt12">
+    <div><div class="strong text-sm">Быстрые действия</div><div class="text-muted text-sm">Два касания от главной страницы: показание, фото, отметка работы.</div></div>
+    <div class="row">
+      <button class="btn btn--sm btn--primary" data-action="new-reading">${icon("plus", 13)} Показание</button>
+      <button class="btn btn--sm" data-action="new-reading-photo">${icon("upload", 13)} Фото счётчика</button>
+      <button class="btn btn--sm" data-action="tab" data-tab="journal">${icon("check", 13)} Отметить работу</button>
+    </div>
+  </div>
+
   <div class="grid grid--kpi mt12">
     ${kpiCard("Удельно на м²", money(net.totals.perM2, 1), "/м²", 0, "building", [], "#a98bff")}
     ${kpiCard("Удельно на посетителя", money(net.totals.perVisitor, 1), "/чел.", 0, "users", [], "#4fd1c5")}
     ${kpiCard("Аномалии", String(net.totals.anomalies), "за месяц", 0, "target", [], "#ff6b6b")}
     ${kpiCard("Вода", fmt(net.byResource.water, 0), "м³", 0, "water", [], "#4fd1c5")}
   </div>
+
+  <details class="card mt12 text-sm">
+    <summary class="strong">Почему потери аномалий и потенциал экономии не совпадают</summary>
+    <div class="grid grid--3 mt12">
+      <div><div class="text-muted">Аномалии за месяц</div><b>${money(net.totals.loss)}</b>
+        <div class="mt8">Отклонение факта от ожидания за ${esc(monthLabel(month))}. Это уже случившиеся потери, а не годовой прогноз.</div></div>
+      <div><div class="text-muted">Рекомендации за год</div><b>${money(recs.reduce((a, r) => a + r.saving, 0))}</b>
+        <div class="mt8">Расчётный эффект, если внедрить меры во всех отделениях на 12 месяцев. Месячный эквивалент — ${money(recs.reduce((a, r) => a + r.saving, 0) / 12)}.</div></div>
+      <div><div class="text-muted">Приведённая стоимость</div><b>${money(net.totals.normalizedCost)}</b>
+        <div class="mt8">Факт × модель(эталон) / модель(факт). Значение выше факта (${money(net.totals.cost)}) означает, что в этом месяце погода и загрузка были дешевле эталонных условий.</div></div>
+    </div>
+  </details>
 
   <div class="grid grid--kpi mt12">
     <div class="card"><div class="card__title">${icon("bolt")} Эксплуатация</div>
@@ -317,7 +353,7 @@ function renderDashboard() {
       <div class="card">
         <div class="card__head"><div class="card__title">${icon("calendar")} Ближайшие работы</div><span class="chip chip--amber">${s.tasks.filter((t) => !t.done).length}</span></div>
         <div class="list">${tasks.map((t) => `<div class="list-item">
-          <div class="list-item__icon">${icon(t.type === "Поверка счётчика" ? "target" : "calendar")}</div>
+          ${canEdit() ? `<button class="task-check" data-action="toggle-task" data-id="${t.id}" aria-label="Отметить работу выполненной">${icon("check", 12)}</button>` : `<div class="list-item__icon">${icon(t.type === "Поверка счётчика" ? "target" : "calendar")}</div>`}
           <div class="list-item__main"><div class="list-item__title">${esc(t.title)}</div><div class="list-item__meta">${esc(findDepartment(t.departmentId)?.name || "")} · ${esc(t.assignee)}</div></div>
           <div class="list-item__right"><span class="chip ${t.dueDate < localISODate() ? "chip--red" : "chip--blue"}">${esc(t.dueDate.slice(5))}</span></div>
         </div>`).join("") || `<div class="empty text-sm">Все работы выполнены</div>`}</div>
@@ -348,7 +384,7 @@ function renderDepartments() {
   const s = state();
   const list = filteredDepartments();
   return `${pageHead("Реестр отделений", "Карточки объектов с адресом, площадью, режимом работы, ответственными и фотографией. Фильтры по региону и типу.", `
-    ${canEdit() ? `<button class="btn btn--primary" data-action="new-dep">${icon("plus")} Добавить отделение</button>` : ""}
+    ${canManageDepartments() ? `<button class="btn btn--primary" data-action="new-dep">${icon("plus")} Добавить отделение</button>` : ""}
   `)}
   <div class="filterbar">
     <input id="dep-search" class="input search" placeholder="Название, адрес, ответственный…" value="${esc(ui.search)}">
@@ -654,7 +690,14 @@ function renderDictionaries() {
   const addForm = (() => {
     if (tab === "tariffs") return `${selectField("Ресурс", "resource", options(RESOURCE_ORDER.map((r) => ({ value: r, label: RESOURCE_META[r].name })), "electricity"))}
       ${selectField("Регион", "regionId", regionOptions("all", true))}${field("Тариф", "value", "0", "number", 'step="0.01" min="0"')}`;
-    if (tab === "customFields") return `${field("Название поля", "name", "")}${selectField("Тип", "type", options([{ value: "text", label: "Текст" }, { value: "number", label: "Число" }, { value: "date", label: "Дата" }, { value: "bool", label: "Да/Нет" }], "text"))}${field("Ключ (латиницей)", "id", "")}`;
+    if (tab === "customFields") return `${field("Название поля", "name", "")}${selectField("Тип", "type", options([{ value: "text", label: "Текст" }, { value: "number", label: "Число" }, { value: "date", label: "Дата" }, { value: "bool", label: "Да/Нет" }], "text"))}
+      ${selectField("Применять к", "target", options([
+        { value: "department", label: "Карточка отделения" },
+        { value: "meter", label: "Счётчик" },
+        { value: "task", label: "Работа" },
+        { value: "equipment", label: "Оборудование" },
+        { value: "objectType", label: "Тип объекта" },
+      ], "department"))}${field("Ключ (латиницей)", "id", "")}${field("Влияет на расчёт", "affects", "")}`;
     return field("Название", "name", "");
   })();
   const rows = list.map((item, i) => {
@@ -663,7 +706,7 @@ function renderDictionaries() {
       label = `${RESOURCE_META[item.resource]?.name || item.resource}`;
       meta = `${item.regionId === "all" ? "Все регионы" : REGION_MAP[item.regionId]?.name || item.regionId} · ${fmt(item.value, 2)} ₽`;
     } else if (tab === "customFields") {
-      label = item.name; meta = `${item.type} · ${item.id}`;
+      label = item.name; meta = `${item.type} · ${item.id} · ${({ department: "отделение", meter: "счётчик", task: "работа", equipment: "оборудование", objectType: "тип объекта" })[item.target] || item.target}`;
     } else if (tab === "resources") {
       label = RESOURCE_META[item]?.name || item; meta = RESOURCE_META[item]?.unit || "";
     } else { label = item; meta = "#" + (i + 1); }
@@ -764,7 +807,7 @@ function renderDrawer() {
         ${st.anomalies.map((a) => `<div class="text-sm mt8">• ${esc(RESOURCE_META[a.resource].name)}: ${pct(a.deviation)}. ${esc(a.reason)}</div>`).join("")}</div>` : ""}
       <div class="divider"></div>
       <div class="card__title">${icon("sliders")} Пользовательские поля</div>
-      <div class="grid grid--2 mt12">${(s.dictionaries.customFields || []).map((f) => `<div><div class="text-muted text-sm">${esc(f.name)}</div><div class="strong">${esc(customValue(dep, f))}</div></div>`).join("")}</div>
+      <div class="grid grid--2 mt12">${(s.dictionaries.customFields || []).filter((f) => ["department", "equipment", "objectType"].includes(f.target)).map((f) => `<div><div class="text-muted text-sm">${esc(f.name)} · ${esc(fieldTargetName(f.target))}</div><div class="strong">${esc(customValue(dep, f))}</div></div>`).join("") || `<div class="text-sm text-muted">Полей нет</div>`}</div>
       <div class="divider"></div>
       <div class="row"><label class="btn btn--sm">${icon("upload", 14)} Загрузить фото<input type="file" accept="image/*" class="hidden" data-action="photo-input" data-id="${dep.id}"></label>
       ${canEdit() ? `<button class="btn btn--sm" data-action="edit-dep" data-id="${dep.id}">${icon("edit", 14)} Редактировать</button>` : ""}
@@ -779,7 +822,7 @@ function renderDrawer() {
   } else if (ui.drawerTab === "tasks") {
     const tasks = s.tasks.filter((t) => t.departmentId === dep.id).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
     body = tasks.map((t) => `<div class="task-row ${t.done ? "is-done" : ""}"><button class="task-check" data-action="toggle-task" data-id="${t.id}">${icon("check", 12)}</button>
-      <div class="task-row__main"><div class="task-row__title">${esc(t.title)}</div><div class="task-row__meta">${esc(t.type)} · ${esc(t.assignee)} · ${esc(t.dueDate)}</div></div></div>`).join("") || `<div class="empty text-sm">Работ нет</div>`;
+      <div class="task-row__main"><div class="task-row__title">${esc(t.title)}</div><div class="task-row__meta">${esc(t.type)} · ${esc(t.assignee)} · ${esc(t.dueDate)}${t.custom?.workSla ? ` · SLA ${esc(t.custom.workSla)} ч` : ""}</div></div></div>`).join("") || `<div class="empty text-sm">Работ нет</div>`;
   } else if (ui.drawerTab === "equipment") {
     body = `<div class="grid grid--2 mt8">
       <div class="mini-panel"><div class="mini-panel__title">Тип двери</div><div class="mini-panel__value">${esc(dep.doorType)}</div></div>
@@ -789,7 +832,8 @@ function renderDrawer() {
       <div class="mini-panel"><div class="mini-panel__title">Кондиционер</div><div class="mini-panel__value">${dep.hasAc ? `${fmt(dep.acSetpoint, 1)} °C` : "нет"}</div></div>
       <div class="mini-panel"><div class="mini-panel__title">Газ</div><div class="mini-panel__value">${dep.hasGas ? "есть" : "нет"}</div></div>
     </div><div class="divider"></div><div class="card__title">${icon("building")} Оборудование</div>
-    <div class="list mt8">${["LED-освещение", ...(dep.hasAc ? ["Кондиционер"] : []), ...(dep.hasGas ? ["Газовый котёл"] : []), ...(dep.doorType === "тамбур" ? ["Тамбур-шлюз"] : []), "Счётчик воды", "Видеонаблюдение"].map((x) => `<div class="list-item"><div class="list-item__icon">${icon("check")}</div><div class="list-item__main"><div class="list-item__title">${esc(x)}</div></div></div>`).join("")}</div>`;
+    <div class="list mt8">${["LED-освещение", ...(dep.hasAc ? ["Кондиционер"] : []), ...(dep.hasGas ? ["Газовый котёл"] : []), ...(dep.doorType === "тамбур" ? ["Тамбур-шлюз"] : []), "Счётчик воды", "Видеонаблюдение"].map((x) => `<div class="list-item"><div class="list-item__icon">${icon("check")}</div><div class="list-item__main"><div class="list-item__title">${esc(x)}</div></div></div>`).join("")}</div>
+    ${s.dictionaries.customFields.filter((f) => ["equipment", "objectType"].includes(f.target)).map((f) => `<div class="mini-panel mt8"><div class="mini-panel__title">${esc(f.name)}</div><div class="mini-panel__value">${esc(customValue(dep, f))}</div></div>`).join("")}`;
   } else {
     body = planSvg(dep);
   }
@@ -804,6 +848,10 @@ function customValue(dep, field) {
   const v = dep.custom?.[field.id];
   if (field.type === "bool") return v ? "Да" : "Нет";
   return v ?? "—";
+}
+
+function fieldTargetName(target) {
+  return ({ department: "отделение", equipment: "оборудование", objectType: "тип объекта", meter: "счётчик", task: "работа" })[target] || target;
 }
 
 function planSvg(dep) {
@@ -862,10 +910,11 @@ function renderModal() {
       ${selectField("Статус", "status", options([{ value: "Активно", label: "Активно" }, { value: "На ремонте", label: "На ремонте" }], dep?.status || "Активно"))}
       <div class="full"><label class="checkbox-row"><input type="checkbox" name="hasAc" ${dep?.hasAc ? "checked" : ""}> Есть кондиционер</label>
       <label class="checkbox-row"><input type="checkbox" name="hasGas" ${dep?.hasGas ? "checked" : ""}> Есть газовый котёл</label></div>
-      ${f.map((cf) => {
+      ${f.filter((cf) => ["department", "equipment", "objectType"].includes(cf.target)).map((cf) => {
         const v = dep?.custom?.[cf.id];
-        if (cf.type === "bool") return `<label class="checkbox-row"><input type="checkbox" name="cf_${cf.id}" ${v ? "checked" : ""}> ${esc(cf.name)}</label>`;
-        return field(cf.name, `cf_${cf.id}`, v ?? "", cf.type === "number" ? "number" : cf.type === "date" ? "date" : "text");
+        const label = `${cf.name} · ${fieldTargetName(cf.target)}`;
+        if (cf.type === "bool") return `<label class="checkbox-row"><input type="checkbox" name="cf_${cf.id}" ${v ? "checked" : ""}> ${esc(label)}</label>`;
+        return field(label, `cf_${cf.id}`, v ?? "", cf.type === "number" ? "number" : cf.type === "date" ? "date" : "text");
       }).join("")}
     </form>`;
     foot = `<button class="btn" data-action="close-modal">Отмена</button><button class="btn btn--primary" data-action="save-dep" data-id="${dep?.id || ""}">${icon("check")} Сохранить</button>`;
@@ -895,6 +944,11 @@ function renderModal() {
       ${field("Исполнитель", "assignee", t?.assignee || "")}
       ${selectField("Приоритет", "priority", options([{ value: "Высокий", label: "Высокий" }, { value: "Средний", label: "Средний" }, { value: "Обычный", label: "Обычный" }], t?.priority || "Средний"))}
       <div class="full">${field("Заметка", "note", t?.note || "")}</div>
+      ${(s.dictionaries.customFields || []).filter((f) => f.target === "task").map((cf) => {
+        const v = t?.custom?.[cf.id];
+        if (cf.type === "bool") return `<label class="checkbox-row"><input type="checkbox" name="cf_${cf.id}" ${v ? "checked" : ""}> ${esc(cf.name)}</label>`;
+        return field(cf.name, `cf_${cf.id}`, v ?? "", cf.type === "number" ? "number" : cf.type === "date" ? "date" : "text");
+      }).join("")}
     </form>`;
     foot = `<button class="btn" data-action="close-modal">Отмена</button><button class="btn btn--primary" data-action="save-task" data-id="${t?.id || ""}">${icon("check")} Сохранить</button>`;
   } else if (m.type === "import") {
@@ -972,7 +1026,7 @@ function readFileText(file) {
   });
 }
 
-function saveDepartment() {
+async function saveDepartment() {
   const form = $("#modal-form");
   const fd = new FormData(form);
   const get = (k) => String(fd.get(k) ?? "");
@@ -980,7 +1034,7 @@ function saveDepartment() {
   const id = ui.modal?.id;
   const s = state();
   const custom = {};
-  (s.dictionaries.customFields || []).forEach((f) => {
+  (s.dictionaries.customFields || []).filter((f) => ["department", "equipment", "objectType"].includes(f.target)).forEach((f) => {
     custom[f.id] = f.type === "bool" ? fd.has(`cf_${f.id}`) : get(`cf_${f.id}`);
   });
   const data = {
@@ -1006,85 +1060,58 @@ function saveDepartment() {
     custom,
   };
   if (!data.name.trim()) { toast("Укажите название отделения", "err"); return; }
-  updateState((st) => {
-    if (id) {
-      const dep = st.departments.find((d) => d.id === id);
-      if (dep) Object.assign(dep, data);
-    } else {
-      const dep = {
-        ...data,
-        id: uid("dep"),
-        visitorsByMonth: Object.fromEntries(allMonths(st).map((m) => [m, data.visitorsPerDay])),
-        openingsPerDay: Math.round(data.visitorsPerDay * 1.35 + data.staff * 4),
-        photo: null,
-      };
-      st.departments.push(dep);
-      const names = { electricity: "Эл. энергия", water: "Хол. вода", heat: "Тепло", gas: "Газ" };
-      ["electricity", "water", dep.hasGas ? "gas" : "heat"].forEach((resource) => {
-        st.meters.push({
-          id: `meter_${dep.id}_${resource}`, departmentId: dep.id, resource,
-          name: `${names[resource]} · ввод 1`, initial: 0, multiplier: 1,
-          maxValue: 999999, replacedAt: null, readings: [],
-        });
-      });
-    }
-  }, `Карточка отделения «${data.name}» сохранена`);
-  closeModal();
-  toast("Отделение сохранено");
+  if (id && !canManageDepartments()) delete data.regionId;
+  if (!canManageDepartments() && !id) { toast("Ваша роль не может создавать отделения", "err"); return; }
+  const result = await mutate(
+    id ? "PATCH" : "POST", id ? `/departments/${id}` : "/departments", data, "Отделение сохранено",
+  );
+  if (result) closeModal();
 }
 
-function saveReading() {
+async function saveReading() {
   const fd = new FormData($("#modal-form"));
   const meterId = String(fd.get("meterId"));
   const month = String(fd.get("month"));
   const value = Number(fd.get("value"));
+  const takenAt = String(fd.get("takenAt") || "");
+  const reset = fd.has("reset");
   const s = state();
   const meter = s.meters.find((m) => m.id === meterId);
   if (!meter) { toast("Счётчик не найден", "err"); return; }
   if (!Number.isFinite(value) || value < 0) { toast("Введите корректное показание", "err"); return; }
-  const months = uniqueSorted([...allMonths(s), month]);
-  const idx = months.indexOf(month);
-  const prev = idx > 0 ? readingValue(meter, months[idx - 1]) : meter.initial;
-  const next = idx < months.length - 1 ? readingValue(meter, months[idx + 1]) : null;
-  if (prev != null && value < prev) { toast(`Показание меньше предыдущего (${fmt(prev, 2)})`, "err"); return; }
-  if (next != null && value > next) { toast(`Показание больше следующего (${fmt(next, 2)})`, "err"); return; }
-  updateState((st) => {
-    const target = st.meters.find((m) => m.id === meterId);
-    const existing = target.readings.find((r) => r.month === month);
-    if (existing) existing.value = value;
-    else target.readings.push({ month, value });
-    target.readings.sort((a, b) => a.month.localeCompare(b.month));
-  }, `Показание ${meter.name} за ${monthLabel(month)}: ${fmt(value, 2)}`);
-  closeModal();
-  toast("Показание сохранено, перерасчёт выполнен");
+  const existing = meter.readings.find((r) => r.month === month);
+  const result = await mutate("POST", "/readings", {
+    meterId, month, value, takenAt: takenAt || null, reset,
+    overwrite: !!existing,
+  }, "Показание сохранено, перерасчёт выполнен");
+  if (result) closeModal();
 }
 
-function saveTask() {
+async function saveTask() {
   const fd = new FormData($("#modal-form"));
   const get = (k) => String(fd.get(k) ?? "");
   const id = ui.modal?.id;
+  const custom = {};
+  (state().dictionaries.customFields || []).filter((f) => f.target === "task").forEach((f) => {
+    custom[f.id] = f.type === "bool" ? fd.has(`cf_${f.id}`) : get(`cf_${f.id}`);
+  });
   const data = {
     title: get("title") || "Новая работа",
-    departmentId: get("departmentId"),
     type: get("type"),
     dueDate: get("dueDate"),
     assignee: get("assignee"),
     priority: get("priority"),
     note: get("note"),
+    custom,
   };
-  updateState((st) => {
-    if (id) {
-      const t = st.tasks.find((x) => x.id === id);
-      if (t) Object.assign(t, data);
-    } else {
-      st.tasks.push({ id: uid("task"), done: false, ...data });
-    }
-  }, `Работа «${data.title}» сохранена`);
-  closeModal();
-  toast("Работа сохранена");
+  if (!id) data.departmentId = get("departmentId");
+  const result = await mutate(
+    id ? "PATCH" : "POST", id ? `/tasks/${id}` : "/tasks", data, "Работа сохранена",
+  );
+  if (result) closeModal();
 }
 
-function addDictItem() {
+async function addDictItem() {
   const form = $("#dict-add-form");
   if (!form) return;
   const fd = new FormData(form);
@@ -1092,36 +1119,32 @@ function addDictItem() {
   const kind = ui.dictTab;
   let item;
   if (kind === "tariffs") {
-    item = { id: uid("tariff"), resource: get("resource"), regionId: get("regionId"), value: Number(get("value")) || 0 };
+    item = { resource: get("resource"), regionId: get("regionId"), value: Number(get("value")) || 0 };
   } else if (kind === "customFields") {
-    item = { id: get("id") || uid("cf"), name: get("name") || "Новое поле", type: get("type"), target: "department" };
-  } else if (kind === "resources") {
-    item = get("name") || "new_resource";
+    item = {
+      id: get("id") || uid("cf"), name: get("name") || "Новое поле",
+      type: get("type"), target: get("target") || "department", affects: get("affects") || "",
+    };
   } else {
     item = get("name") || "Новый элемент";
   }
-  updateState((st) => { st.dictionaries[kind].push(item); }, `Справочник «${kind}»: добавлен элемент`);
-  toast("Элемент справочника добавлен");
+  await mutate("POST", `/dictionaries/${kind}`, item, "Элемент справочника добавлен");
 }
 
-function importCSV() {
+async function importCSV() {
   const text = $("#csv-import")?.value || ui.importText || "";
   const rows = text.split(/\r?\n/).filter((l) => l.trim());
   let count = 0;
   const errors = [];
-  updateState((st) => {
-    rows.forEach((line, i) => {
-      const [meterId, month, raw] = line.split(";").map((x) => x.trim());
-      const meter = st.meters.find((m) => m.id === meterId);
-      const value = Number(raw);
-      if (!meter || !/^\d{4}-\d{2}$/.test(month) || !Number.isFinite(value)) { errors.push(i + 1); return; }
-      const existing = meter.readings.find((r) => r.month === month);
-      if (existing) existing.value = value;
-      else meter.readings.push({ month, value });
-      meter.readings.sort((a, b) => a.month.localeCompare(b.month));
-      count += 1;
-    });
-  }, `Импорт CSV: ${count} показаний`);
+  for (const [i, line] of rows.entries()) {
+    const [meterId, month, raw] = line.split(";").map((x) => x.trim());
+    const value = Number(raw);
+    if (!meterId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !Number.isFinite(value)) { errors.push(i + 1); continue; }
+    const result = await request("POST", "/readings", { meterId, month, value, overwrite: true });
+    if (result.status < 400) count += 1;
+    else errors.push(`${i + 1}: ${result.data?.error || "ошибка"}`);
+  }
+  await refreshState();
   toast(errors.length ? `Импортировано ${count}, ошибочных строк: ${errors.join(", ")}` : `Импортировано ${count} показаний`, errors.length ? "warn" : "ok");
 }
 
@@ -1164,43 +1187,45 @@ document.addEventListener("click", async (e) => {
   if (action === "close-modal") { closeModal(); return; }
   if (action === "new-dep") { openModal("department"); return; }
   if (action === "edit-dep") { openModal("department", { id: el.dataset.id }); return; }
-  if (action === "save-dep") { saveDepartment(); return; }
+  if (action === "save-dep") { await saveDepartment(); return; }
   if (action === "delete-dep") {
+    if (!canManageDepartments()) { toast("Недостаточно прав для удаления отделения", "warn"); return; }
     const dep = findDepartment(el.dataset.id);
-    confirmAction(`Удалить «${dep?.name}» и все связанные показания и работы?`, () => {
-      updateState((st) => {
-        st.departments = st.departments.filter((d) => d.id !== dep.id);
-        st.meters = st.meters.filter((m) => m.departmentId !== dep.id);
-        st.tasks = st.tasks.filter((t) => t.departmentId !== dep.id);
-      }, `Удалено отделение ${dep?.name}`);
-      closeDrawer();
-      toast("Отделение удалено", "warn");
+    confirmAction(`Удалить «${dep?.name}» и все связанные показания и работы?`, async () => {
+      const result = await mutate("DELETE", `/departments/${dep.id}`, null, "Отделение удалено");
+      if (result) closeDrawer();
     }, "Удаление отделения");
     return;
   }
   if (action === "new-reading") { openModal("reading"); return; }
+  if (action === "new-reading-photo") {
+    openModal("reading", { photoFirst: true });
+    setTimeout(() => document.querySelector('#modal-form [data-action="ocr-input"]')?.click(), 60);
+    return;
+  }
   if (action === "edit-reading") { openModal("reading", { meterId: el.dataset.meter, month: el.dataset.month }); return; }
-  if (action === "save-reading") { saveReading(); return; }
+  if (action === "save-reading") { await saveReading(); return; }
   if (action === "new-task") { openModal("task"); return; }
   if (action === "edit-task") { openModal("task", { id: el.dataset.id }); return; }
-  if (action === "save-task") { saveTask(); return; }
+  if (action === "save-task") { await saveTask(); return; }
   if (action === "day-click") { openModal("task", { dueDate: el.dataset.date }); setTimeout(() => { const d = document.querySelector('#modal-form [name="dueDate"]'); if (d) d.value = el.dataset.date; }, 40); return; }
   if (action === "toggle-task") {
     if (!canEdit()) { toast("Недостаточно прав", "warn"); return; }
-    updateState((st) => {
-      const t = st.tasks.find((x) => x.id === el.dataset.id);
-      if (t) t.done = !t.done;
-    }, "Статус работы обновлён");
+    const task = s.tasks.find((t) => t.id === el.dataset.id);
+    if (task) await mutate("PATCH", `/tasks/${task.id}`, { done: !task.done }, "Статус работы обновлён");
     return;
   }
   if (action === "journal-filter") { ui.journalFilter = el.dataset.filter; renderView(); return; }
   if (action === "analytics-period") { ui.analyticsMonths = Number(el.dataset.n); renderView(); return; }
   if (action === "dict-tab") { ui.dictTab = el.dataset.tab; renderView(); return; }
-  if (action === "add-dict") { addDictItem(); return; }
+  if (action === "add-dict") { await addDictItem(); return; }
   if (action === "delete-dict") {
-    const i = Number(el.dataset.index);
     const kind = ui.dictTab;
-    updateState((st) => { st.dictionaries[kind].splice(i, 1); }, `Справочник «${kind}»: удалён элемент`);
+    const item = s.dictionaries[kind]?.[Number(el.dataset.index)];
+    const id = typeof item === "string" ? item : item?.id;
+    if (id == null) return;
+    const result = await mutate("DELETE", `/dictionaries/${kind}/${encodeURIComponent(id)}`, null, "Элемент справочника удалён или отправлен в архив");
+    if (!result?.archived) return;
     return;
   }
   if (action === "adopt") {
@@ -1246,15 +1271,21 @@ document.addEventListener("click", async (e) => {
     try {
       const parsed = JSON.parse($("#import-json").value);
       if (parsed.version !== 2 || !Array.isArray(parsed.departments)) throw new Error("Неверный формат");
-      replaceState(parsed);
+      const result = await request("POST", "/import", { state: parsed });
+      if (result.status >= 400) { toast(result.data?.error || "Ошибка импорта", "err"); return; }
+      await refreshState();
       closeModal();
       toast("Данные импортированы");
     } catch (err) { toast(`Ошибка импорта: ${err.message}`, "err"); }
     return;
   }
   if (action === "reset-confirm") {
-    confirmAction("Сбросить все изменения и вернуть синтетические данные по умолчанию?", () => {
-      resetState(); closeModal(); toast("Демо-данные восстановлены", "warn");
+    confirmAction("Сбросить все изменения и вернуть синтетические данные по умолчанию?", async () => {
+      const result = await request("POST", "/import", { state: createSeedState() });
+      if (result.status >= 400) { toast(result.data?.error || "Не удалось сбросить данные", "err"); return; }
+      await refreshState();
+      closeModal();
+      toast("Демо-данные восстановлены", "warn");
     }, "Сброс демо-данных");
     return;
   }
@@ -1316,11 +1347,8 @@ document.addEventListener("change", async (e) => {
     if (!file) return;
     try {
       const data = await resizeImage(file);
-      updateState((st) => {
-        const dep = st.departments.find((d) => d.id === el.dataset.id);
-        if (dep) dep.photo = data;
-      }, `Загружено фото отделения`);
-      toast("Фото сохранено и сжато до 420 px");
+      const result = await mutate("PATCH", `/departments/${el.dataset.id}`, { photo: data }, "Фото сохранено и сжато до 420 px");
+      if (!result) toast("Фото не сохранено: проверьте права и размер файла", "err");
     } catch { toast("Не удалось прочитать изображение", "err"); }
     return;
   }

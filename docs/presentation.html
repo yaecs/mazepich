@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Почта·Энерго — презентация</title>
+<style>
+  @page { size: A4 landscape; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #172034; font-family: "Segoe UI", "Arial", sans-serif; }
+  .slide { width: 297mm; height: 210mm; padding: 18mm 20mm 14mm; page-break-after: always; position: relative; overflow: hidden; }
+  .slide:last-child { page-break-after: auto; }
+  .slide:before { content: ""; position: absolute; inset: 0 0 auto 0; height: 5mm; background: linear-gradient(90deg,#1b62d6,#37d39b); }
+  .kicker { color: #1b62d6; font-size: 11pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: 34pt; line-height: 1.05; margin: 8mm 0 6mm; }
+  h2 { font-size: 26pt; line-height: 1.1; margin: 5mm 0 6mm; }
+  p { font-size: 13pt; line-height: 1.45; margin: 0 0 4mm; }
+  .lead { font-size: 16pt; color: #42506b; }
+  .grid { display: grid; gap: 5mm; }
+  .g2 { grid-template-columns: 1fr 1fr; } .g3 { grid-template-columns: repeat(3,1fr); } .g4 { grid-template-columns: repeat(4,1fr); }
+  .box { border: 1px solid #dde4f0; border-radius: 4mm; padding: 5mm; background: #f8faff; }
+  .box b { display: block; font-size: 22pt; color: #1b62d6; margin-bottom: 2mm; }
+  .box span { font-size: 11pt; color: #42506b; }
+  ul { margin: 3mm 0 0; padding-left: 7mm; font-size: 13pt; line-height: 1.5; }
+  li { margin-bottom: 2mm; }
+  .num { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .green { color: #17865d; } .red { color: #c13c3c; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5pt; }
+  th, td { border-bottom: 1px solid #dde4f0; padding: 2.6mm 3mm; text-align: left; }
+  th { color: #42506b; font-size: 10.5pt; text-transform: uppercase; }
+  .foot { position: absolute; left: 20mm; right: 20mm; bottom: 8mm; display: flex; justify-content: space-between; color: #7d8aa3; font-size: 9pt; border-top: 1px solid #e4e9f2; padding-top: 3mm; }
+  code { background: #eef2f9; border-radius: 2mm; padding: .4mm 1.5mm; font-size: 11pt; }
+</style>
+</head>
+<body>
+
+<section class="slide">
+  <div class="kicker">PostCode Challenge · задача №1</div>
+  <h1>Почта·Энерго</h1>
+  <p class="lead">Сервис энергоэффективности сети отделений: учёт, аналитика, объяснимые рекомендации и работа по ролям.</p>
+  <div class="grid g4" style="margin-top:12mm">
+    <div class="box"><b>120</b><span>отделений в 6 регионах</span></div>
+    <div class="box"><b>36</b><span>месяцев истории, 2025-11…2026-10</span></div>
+    <div class="box"><b>360</b><span>счётчиков и 72 работы</span></div>
+    <div class="box"><b>5</b><span>ролей с разной областью данных</span></div>
+  </div>
+  <p style="margin-top:10mm">Все числа на слайдах получены из программы; данные синтетические, seed <code>20261125</code>.</p>
+  <div class="foot"><span>Почта·Энерго · презентация</span><span>1 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Проблема и польза</div>
+  <h2>Сеть видит расходы, но не видит причины</h2>
+  <div class="grid g2">
+    <div class="box">
+      <b class="red">963 ₽/мес</b><span>потери по 23 аномалиям за ноябрь 2026 — уже случившееся отклонение факта от ожидания.</span>
+    </div>
+    <div class="box">
+      <b class="green">2 824 684 ₽/год</b><span>расчётный потенциал 8 рекомендаций при внедрении по всей сети.</span>
+    </div>
+  </div>
+  <ul>
+    <li><b>Эксплуатация:</b> 36 ч/мес высвобождает автосбор вместо ручного обхода 360 счётчиков (допущение MVP — 6 минут на счётчик).</li>
+    <li><b>Подрядчики:</b> 72 задания с исполнителем, сроком, SLA и фото-подтверждением.</li>
+    <li><b>ИТ и безопасность:</b> терминалы и оборудование в карточке, сигналы ночного потребления и утечек воды.</li>
+    <li><b>HR:</b> план уборок и обходов, нагрузка по открытым работам.</li>
+  </ul>
+  <div class="foot"><span>Пользовательская польза</span><span>2 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Решение</div>
+  <h2>Одно рабочее пространство вместо таблиц</h2>
+  <div class="grid g3">
+    <div class="box"><b>Реестр</b><span>адрес, площадь, этажи, режим, ответственные, фото, план, фильтры и поиск.</span></div>
+    <div class="box"><b>Учёт</b><span>электроэнергия, тепло, вода, газ: вручную, из CSV и по фото с подтверждением.</span></div>
+    <div class="box"><b>Работы</b><span>календарь, напоминания, исполнитель, SLA, отметка выполнения в один клик.</span></div>
+    <div class="box"><b>Аналитика</b><span> ₽/м², ₽/посетителя, сравнение отделений и периодов, 4 метода аномалий.</span></div>
+    <div class="box"><b>Рекомендации</b><span>8 правил с объяснением, эффектом в ₽ и сценарным моделированием.</span></div>
+    <div class="box"><b>Интеграция</b><span>открытый REST API, OpenAPI, экспорт CSV/JSON для Excel и задела под 1С.</span></div>
+  </div>
+  <div class="foot"><span>Состав решения</span><span>3 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Демо-сюжет</div>
+  <h2>Скринкаст: 7 сценариев за 5–7 минут</h2>
+  <table>
+    <tr><th>Шаг</th><th>Действие</th><th>Что видно</th></tr>
+    <tr><td>1</td><td>Вход сотрудника отделения</td><td>только dep_002, аналитика закрыта (403)</td></tr>
+    <tr><td>2</td><td>Показание вручную и по фото</td><td>OCR подставляет число, человек подтверждает</td></tr>
+    <tr><td>3</td><td>Отметка работы галочкой</td><td>PATCH /tasks, запись в журнал изменений</td></tr>
+    <tr><td>4</td><td>Аномалия с объяснением</td><td>причина, метод, уверенность, ₽ потерь</td></tr>
+    <tr><td>5</td><td>Рекомендация и сценарий</td><td>эффект ₽/год и результат «уставка −1 °C»</td></tr>
+    <tr><td>6</td><td>Справочник и новое поле</td><td>поле даты для оборудования без программиста</td></tr>
+    <tr><td>7</td><td>Смена роли, экспорт и API</td><td>администратор, CSV/JSON, OpenAPI</td></tr>
+  </table>
+  <p style="margin-top:5mm">Полный закадровый текст — в <code>docs/SCREENCAST.md</code>.</p>
+  <div class="foot"><span>Сценарий проверки</span><span>4 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Инженерная модель</div>
+  <h2>Считаем физику, а не «средний счёт»</h2>
+  <ul>
+    <li>HDD/CDD по критерию 21 °C и 24 °C; инфильтрация через вход зависит от типа двери и открываний.</li>
+    <li>Внутреннее тепло посетителей уменьшает отопление зимой и увеличивает охлаждение летом; заполняемость = посетители/день × длительность визита / часы работы.</li>
+    <li>Освещение, оборудование и вода считаются отдельно; тарифы учитывают период действия и зоны суток.</li>
+    <li>Нормализация: <code>факт × модель(эталон) / модель(фактические условия)</code>.</li>
+  </ul>
+  <div class="grid g3" style="margin-top:6mm">
+    <div class="box"><b>2 130 345 ₽</b><span>факт за 2026-11</span></div>
+    <div class="box"><b>2 172 531 ₽</b><span>ожидание модели</span></div>
+    <div class="box"><b>2 563 840 ₽</b><span>приведённая стоимость</span></div>
+  </div>
+  <div class="foot"><span>Формулы — docs/CALCULATIONS.md</span><span>5 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Аналитика</div>
+  <h2>Аномалии: четыре независимых взгляда</h2>
+  <div class="grid g2">
+    <div class="box">
+      <b>23</b><span>аномалии за месяц · 962,76 ₽ потерь. Методы: к модели, к похожим отделениям, к тому же месяцу прошлого года, робастный MAD.</span>
+    </div>
+    <div class="box">
+      <b>2 563 840 ₽</b><span>приведённая стоимость выше факта на 20%: в ноябре погода и загрузка были дешевле эталонных условий. Пояснение вынесено в интерфейс.</span>
+    </div>
+  </div>
+  <ul>
+    <li>Каждая аномалия содержит причину, уровень уверенности и потери в рублях.</li>
+    <li>Сид генерируется независимо от модели: собственный шум и скрытые факторы, поэтому проверка не круговая.</li>
+    <li>Месячные потери и годовой потенциал — разные базы сравнения; это явно показано на главной.</li>
+  </ul>
+  <div class="foot"><span>Объяснимость</span><span>6 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Рекомендации и ИИ</div>
+  <h2>LLM объясняет, но не считает</h2>
+  <div class="grid g2">
+    <div class="box">
+      <b class="green">2 824 684 ₽/год</b><span>8 правил: ночной режим, LED, утечки воды, уставка отопления, тамбур и другие.</span>
+    </div>
+    <div class="box">
+      <b>2 503 010 ₽</b><span>прогноз следующего месяца с доверительным диапазоном.</span>
+    </div>
+  </div>
+  <ul>
+    <li>Сервер передаёт провайдеру только готовые факты из <code>/analytics/*</code>, <code>/recommendations</code> и <code>/forecast</code>.</li>
+    <li>Перед показом каждое число ответа сверяется с фактами; при расхождении включается правиловый ответ.</li>
+    <li>Разрешены GigaChat, YandexGPT, Qwen, DeepSeek и локальные OpenAI-совместимые модели; ключ только в окружении.</li>
+  </ul>
+  <div class="foot"><span>ИИ и экономический эффект</span><span>7 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Гибкость</div>
+  <h2>Справочники меняются без программиста</h2>
+  <div class="grid g2">
+    <div class="box"><b>4 типа</b><span>пользовательских полей: text, number, date, bool.</span></div>
+    <div class="box"><b>5 областей</b><span>отделение, оборудование, тип объекта, счётчик, работа.</span></div>
+  </div>
+  <ul>
+    <li>Типы объектов, оборудование, ресурсы, работы и тарифы добавляются и редактируются в интерфейсе.</li>
+    <li>Значения проверяются по типу и области применения: поле счётчика нельзя записать в отделение.</li>
+    <li>DELETE справочника с ссылками отправляет элемент в архив, не ломая историю.</li>
+    <li>Поле с атрибутом <code>affects</code> показывает, на какую формулу оно влияет.</li>
+  </ul>
+  <div class="foot"><span>Настройка без разработчика</span><span>8 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Масштабируемость</div>
+  <h2>120 объектов и 36 месяцев без тормозов</h2>
+  <table>
+    <tr><th>Показатель</th><th>До</th><th>После</th></tr>
+    <tr><td>/analytics/series</td><td>2826 мс</td><td>4 мс повтор</td></tr>
+    <tr><td>/recommendations</td><td>1498 мс</td><td>3 мс повтор</td></tr>
+    <tr><td>Store на 120 отделений</td><td>2,5 МБ с отступами</td><td>1 427 872 байта компактно</td></tr>
+    <tr><td>Аномалии за запрос</td><td>весь список</td><td>пагинация, по умолчанию 200</td></tr>
+  </table>
+  <p style="margin-top:5mm">Кэш по ключу «пользователь + ревизия + параметры» инвалидируется при любой записи — это проверено тестом. Фильтры, поиск, группировка по региону и сводные показатели работают на 120 объектах.</p>
+  <div class="foot"><span>Производительность замерена локально</span><span>9 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Роли и безопасность</div>
+  <h2>Права проверяются на сервере</h2>
+  <table>
+    <tr><th>Роль</th><th>Область</th><th>Особенности</th></tr>
+    <tr><td>Сотрудник</td><td>1 отделение</td><td>показания, работы; аналитика закрыта</td></tr>
+    <tr><td>Руководитель</td><td>1 отделение</td><td>то же + локальная аналитика</td></tr>
+    <tr><td>Региональный менеджер</td><td>20 отделений</td><td>сравнение в регионе</td></tr>
+    <tr><td>Служба эксплуатации</td><td>вся сеть</td><td>работы и справочники, без удаления отделений</td></tr>
+    <tr><td>Администратор</td><td>вся сеть</td><td>справочники, импорт, пользователи</td></tr>
+  </table>
+  <ul>
+    <li>scrypt-хэши, токены, белые списки полей, лимит 5 попыток входа на логин+IP.</li>
+    <li>Повтор показания за месяц требует <code>overwrite:true</code>; откат и скачки отклоняются.</li>
+  </ul>
+  <div class="foot"><span>docs/ROLES.md</span><span>10 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Архитектура и запуск</div>
+  <h2>Один процесс, ноль npm-зависимостей</h2>
+  <div class="grid g2">
+    <div class="box"><b>server.js</b><span>REST, статический белый список, JSON-хранилище с atomic temp + rename и .bak, сессии, OCR, LLM-адаптер.</span></div>
+    <div class="box"><b>js/*.js</b><span>ванильные ES-модули: физика, модель, данные, API-адаптер, SVG-графики, интерфейс.</span></div>
+    <div class="box"><b>Docker Compose</b><span>одна команда, именованный том, healthcheck, локальный Tesseract rus+eng.</span></div>
+    <div class="box"><b>Тесты</b><span><code>node --test</code> — 40 тестов: расчёты, API, роли, офлайн, LLM.</span></div>
+  </div>
+  <p style="margin-top:6mm">localStorage — только кэш и офлайн-режим. Экспорт CSV с разделителем «;» открывается в Excel; OpenAPI описывает 25 маршрутов.</p>
+  <div class="foot"><span>Запуск: docker compose up</span><span>11 / 12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Ограничения и план</div>
+  <h2>Что честно не сделано</h2>
+  <ul>
+    <li><b>Публичная ссылка:</b> нет выданного хостинга, домена и учётных данных. Инструкция деплоя на российский хостинг есть в README; ссылка будет добавлена после подтверждения командой.</li>
+    <li><b>Docker после смены тома:</b> конфигурация проверена <code>docker compose config</code>, но демони Linux в текущем окружении недоступен; повторный запуск нужно сделать человеку.</li>
+    <li><b>OCR:</b> Tesseract с <code>--psm 7</code> на реальных фото с бликами ограничен; подтверждение человеком обязательно.</li>
+    <li><b>Запись на диск:</b> синхронная атомарная запись выбрана ради сохранности; дебаунс не вводится, чтобы не терять данные при сбое.</li>
+  </ul>
+  <div class="box" style="margin-top:6mm"><b>Далее</b><span>деплой, запись скринкаста, подключение реального провайдера ИИ, энергопаспорт по региону, метрики EnPI и цикл PDCA.</span></div>
+  <div class="foot"><span>Ограничения MVP</span><span>12 / 12</span></div>
+</section>
+
+</body>
+</html>

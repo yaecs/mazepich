@@ -7,7 +7,7 @@
    ============================================================ */
 
 import {
-  getState, updateState, snapshot, replaceState, subscribe, findDepartment,
+  getState, updateState, snapshot, replaceState, subscribe, findDepartment, DEMO_USERS,
 } from "./data.js";
 import {
   networkStats, anomalyList, recommendations, exportRows, allMonths,
@@ -23,6 +23,7 @@ export const ENDPOINTS = [
   { method: "GET", path: "/me", desc: "Текущая роль и область данных" },
   { method: "GET", path: "/departments?region=&type=&search=&limit=&offset=", desc: "Реестр отделений с фильтрами и пагинацией" },
   { method: "POST", path: "/departments", desc: "Создать отделение и счётчики" },
+  { method: "GET", path: "/departments/summary", desc: "Показатели по отделениям за месяц" },
   { method: "GET", path: "/departments/{id}", desc: "Карточка отделения" },
   { method: "PATCH", path: "/departments/{id}", desc: "Обновить карточку" },
   { method: "DELETE", path: "/departments/{id}", desc: "Удалить отделение" },
@@ -32,7 +33,7 @@ export const ENDPOINTS = [
   { method: "POST", path: "/ocr", desc: "Распознавание фото (подтверждение человеком обязательно)" },
   { method: "GET", path: "/analytics/summary?month=&normalize=", desc: "Сводка по сети и отделениям" },
   { method: "GET", path: "/analytics/series", desc: "Месячные ряды факта и модели" },
-  { method: "GET", path: "/analytics/anomalies", desc: "Аномалии четырьмя методами с причиной и ₽" },
+  { method: "GET", path: "/analytics/anomalies?limit=&offset=", desc: "Аномалии четырьмя методами с причиной и ₽, с пагинацией" },
   { method: "GET", path: "/recommendations", desc: "Рекомендации с эффектом в ₽/год" },
   { method: "POST", path: "/scenario", desc: "Сценарное моделирование" },
   { method: "GET", path: "/forecast", desc: "Прогноз с доверительным диапазоном" },
@@ -41,11 +42,13 @@ export const ENDPOINTS = [
   { method: "PATCH", path: "/tasks/{id}", desc: "Отметить выполнение, SLA, подрядчик" },
   { method: "GET", path: "/dictionaries", desc: "Справочники и тарифы" },
   { method: "POST", path: "/dictionaries/{kind}", desc: "Добавить элемент справочника (администратор)" },
+  { method: "PATCH", path: "/dictionaries/{kind}/{id}", desc: "Изменить элемент справочника (администратор)" },
+  { method: "DELETE", path: "/dictionaries/{kind}/{id}", desc: "Удалить или архивировать элемент справочника (администратор)" },
   { method: "POST", path: "/assistant", desc: "Объяснение вычисленных фактов через LLM-адаптер" },
   { method: "GET", path: "/export?format=csv|json", desc: "Выгрузка для 1С и Excel" },
   { method: "POST", path: "/import", desc: "Импорт состояния (администратор)" },
   { method: "GET", path: "/state", desc: "Состояние в области данных пользователя" },
-  { method: "PUT", path: "/state", desc: "Синхронизация кэша браузера с сервером" },
+  { method: "PUT", path: "/state", desc: "Сохранение настроек интерфейса (сущности — только через REST)" },
 ];
 
 export const openapiSpec = {
@@ -102,6 +105,21 @@ async function http(method, path, body = null) {
 function ok(data) { return { status: 200, data }; }
 function fail(message, status = 404) { return { status, data: { error: message } }; }
 
+/* Публичный вид пользователя: ни пароль, ни хэш не покидают фасад. */
+function publicUser(u) {
+  if (!u) return null;
+  return {
+    id: u.id, name: u.name, role: u.role,
+    regionId: u.regionId ?? null, departmentId: u.departmentId ?? null,
+  };
+}
+
+function publicSnapshot(s) {
+  const copy = snapshot();
+  if (Array.isArray(copy.users)) copy.users = copy.users.map(publicUser);
+  return copy;
+}
+
 export function localRequest(method, path, body = null) {
   const m = String(method).toUpperCase();
   const url = new URL(path, "http://local.api");
@@ -111,10 +129,12 @@ export function localRequest(method, path, body = null) {
 
   if (p === "/health") return ok({ status: "ok", version: s.version, departments: s.departments.length, offline: true });
   if (p === "/login") {
-    const user = s.users?.find((u) => u.login === body?.login && u.password === body?.password);
-    return user ? ok({ token: "local", user }) : fail("Неверный логин или пароль", 401);
+    const demo = DEMO_USERS.find((u) => u.login === body?.login && u.password === body?.password);
+    return demo
+      ? ok({ token: "local", user: publicUser(demo) })
+      : fail("Неверный логин или пароль", 401);
   }
-  if (p === "/me") return ok({ user: s.users?.[0], scope: "offline" });
+  if (p === "/me") return ok({ user: publicUser(s.users?.[0] || DEMO_USERS[0]), scope: "offline" });
   if (p === "/departments" && m === "GET") {
     let list = deepClone(s.departments);
     if (q.get("region")) list = list.filter((d) => d.regionId === q.get("region"));
@@ -150,11 +170,23 @@ export function localRequest(method, path, body = null) {
   if (p === "/readings" && m === "POST") {
     const meter = s.meters.find((x) => x.id === body?.meterId);
     if (!meter) return fail("Счётчик не найден");
-    if (!body.month || !Number.isFinite(Number(body.value))) return fail("Некорректные данные показания", 400);
+    const month = String(body?.month || "");
+    const value = Number(body?.value);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !Number.isFinite(value) || value < 0) return fail("Некорректные данные показания", 400);
+    const ordered = [...meter.readings].sort((a, b) => a.month.localeCompare(b.month));
+    const previous = ordered.filter((r) => r.month < month).at(-1);
+    const next = ordered.filter((r) => r.month > month)[0];
+    const existing = ordered.find((r) => r.month === month);
+    if (existing && !body.overwrite) return fail(`Показание за ${month} уже есть. Подтвердите исправление.` , 409);
+    if (previous && value < Number(previous.value) && !body.reset) return fail("Откат показаний: подтвердите замену счётчика", 400);
+    if (next && value > Number(next.value) && !body.reset) return fail("Показание больше следующего месяца", 400);
     updateState(() => {
-      const existing = meter.readings.find((r) => r.month === body.month);
-      if (existing) Object.assign(existing, body);
-      else meter.readings.push({ month: body.month, value: Number(body.value), takenAt: body.takenAt || null, status: "ок" });
+      const reading = {
+        month, value, takenAt: body.takenAt || null,
+        status: body.reset ? "замена счётчика" : "ок", reset: !!body.reset,
+      };
+      if (existing) Object.assign(existing, reading);
+      else meter.readings.push(reading);
       meter.readings.sort((a, b) => a.month.localeCompare(b.month));
     });
     return ok({ meterId: meter.id, ...body });
@@ -188,6 +220,22 @@ export function localRequest(method, path, body = null) {
     updateState((st) => st.dictionaries[kind].push(body), `Офлайн: добавлен элемент справочника ${kind}`);
     return ok(body);
   }
+  match = p.match(/^\/dictionaries\/([^/]+)\/([^/]+)$/);
+  if (match) {
+    const [, kind, id] = match;
+    const list = s.dictionaries?.[kind];
+    if (!Array.isArray(list)) return fail("Справочник не найден");
+    const index = list.findIndex((x) => (typeof x === "string" ? x : x?.id) === id);
+    if (index < 0) return fail("Элемент справочника не найден");
+    if (m === "PATCH") {
+      updateState((st) => { st.dictionaries[kind][index] = { ...list[index], ...body }; });
+      return ok(s.dictionaries[kind][index]);
+    }
+    if (m === "DELETE") {
+      updateState((st) => { st.dictionaries[kind].splice(index, 1); });
+      return ok({ deleted: id });
+    }
+  }
   if (p === "/assistant" && m === "POST") {
     return ok({ answer: assistantAnswer(s, body?.question || ""), source: "rules", factsRefs: ["/analytics/summary", "/analytics/anomalies", "/recommendations", "/forecast"] });
   }
@@ -195,7 +243,7 @@ export function localRequest(method, path, body = null) {
     return ok({ recognized: false, value: null, message: "Автораспознавание недоступно: введите показание вручную и подтвердите его." });
   }
   if (p === "/export" && m === "GET") {
-    if (q.get("format") === "json") return ok(snapshot());
+    if (q.get("format") === "json") return ok(publicSnapshot());
     return ok(toCSV(exportRows(s)));
   }
   return fail(`Маршрут ${m} ${p} не найден`);
@@ -219,11 +267,20 @@ export async function login(loginName, password) {
   return result;
 }
 
+function demoPassword(user) {
+  return DEMO_USERS.find((u) => u.id === user?.id || u.login === user?.login)?.password || "demo123";
+}
+
+/* Сервер отдаёт только текущего пользователя без паролей. Список демо-ролей
+   для переключателя берём из локального справочника, не из состояния API. */
+function demoUser(userId, s = getState()) {
+  return s.users?.find((u) => u.id === userId) || DEMO_USERS.find((u) => u.id === userId);
+}
+
 export async function loginAs(userId) {
-  const s = getState();
-  const user = s.users?.find((u) => u.id === userId);
+  const user = demoUser(userId);
   if (!user) return null;
-  return login(user.login, user.password || "demo123");
+  return login(user.login, demoPassword(user));
 }
 
 let remoteReady = false;
@@ -237,8 +294,7 @@ let applyingRemote = false;
  */
 export async function switchRole(userId) {
   clearTimeout(syncTimer);
-  const s = getState();
-  const user = s.users?.find((u) => u.id === userId);
+  const user = demoUser(userId);
   if (!user) return null;
   applyingRemote = true;
   updateState((st) => {
@@ -248,7 +304,7 @@ export async function switchRole(userId) {
   });
   applyingRemote = false;
 
-  const result = await login(user.login, user.password || "demo123");
+  const result = await login(user.login, demoPassword(user));
   if (result.status !== 200) {
     syncError = result.data?.error || "Не удалось сменить роль";
     return result;
@@ -272,24 +328,55 @@ export async function switchRole(userId) {
 /** Поднимает сессию и подтягивает общее хранилище при запуске интерфейса. */
 export async function initRemote() {
   const s = getState();
-  const user = s.users?.find((u) => u.id === s.settings?.userId) || s.users?.[0];
+  const user = demoUser(s.settings?.userId) || DEMO_USERS[0];
   if (user) await switchRole(user.id);
   remoteReady = true;
   return remoteStatus();
+}
+
+/** Перечитать область данных после точечного REST-изменения. */
+export async function refreshState() {
+  if (!token()) return false;
+  try {
+    const remote = await http("GET", "/state");
+    if (remote.status !== 200 || !Array.isArray(remote.data?.departments)) return false;
+    applyingRemote = true;
+    replaceState(remote.data);
+    applyingRemote = false;
+    syncError = null;
+    return true;
+  } catch {
+    applyingRemote = false;
+    syncError = "Сервер недоступен, показаны локальные данные";
+    return false;
+  }
 }
 
 subscribe((s) => {
   if (!remoteReady || applyingRemote || !token()) return;
   clearTimeout(syncTimer);
   const scheduledToken = token();
+  const prefs = {
+    settings: {
+      theme: s.settings?.theme, tab: s.settings?.tab, month: s.settings?.month,
+      departmentId: s.settings?.departmentId, resource: s.settings?.resource,
+      normalize: s.settings?.normalize, chartMode: s.settings?.chartMode,
+      journalMonth: s.settings?.journalMonth,
+    },
+    scenario: s.scenario || {},
+    recommendations: s.recommendations || [],
+  };
   syncTimer = setTimeout(async () => {
     /* Роль могла смениться, пока запись была отложена: не шлём старым токеном. */
     if (token() !== scheduledToken) return;
-    const result = await request("PUT", "/state", s);
-    syncError = result.status === 200 ? null : (result.data?.error || "Не удалось синхронизировать изменения");
+    const result = await request("PUT", "/state", prefs);
+    syncError = result.status === 200 ? null : (result.data?.error || "Не удалось сохранить настройки");
   }, 350);
 });
 
-export const api = { request, localRequest, login, loginAs, switchRole, initRemote, remoteStatus, endpoints: ENDPOINTS, openapiSpec };
+export const api = {
+  request, localRequest, login, loginAs, switchRole, initRemote, refreshState,
+  remoteStatus, endpoints: ENDPOINTS, openapiSpec,
+};
 
 if (typeof window !== "undefined") window.PostEnergyAPI = api;
