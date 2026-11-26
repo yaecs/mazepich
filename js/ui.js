@@ -273,6 +273,18 @@ function renderDashboard() {
     ${kpiCard("Вода", fmt(net.byResource.water, 0), "м³", 0, "water", [], "#4fd1c5")}
   </div>
 
+  <details class="card mt12 text-sm">
+    <summary class="strong">Почему потери аномалий и потенциал экономии не совпадают</summary>
+    <div class="grid grid--3 mt12">
+      <div><div class="text-muted">Аномалии за месяц</div><b>${money(net.totals.loss)}</b>
+        <div class="mt8">Отклонение факта от ожидания за ${esc(monthLabel(month))}. Это уже случившиеся потери, а не годовой прогноз.</div></div>
+      <div><div class="text-muted">Рекомендации за год</div><b>${money(recs.reduce((a, r) => a + r.saving, 0))}</b>
+        <div class="mt8">Расчётный эффект, если внедрить меры во всех отделениях на 12 месяцев. Месячный эквивалент — ${money(recs.reduce((a, r) => a + r.saving, 0) / 12)}.</div></div>
+      <div><div class="text-muted">Приведённая стоимость</div><b>${money(net.totals.normalizedCost)}</b>
+        <div class="mt8">Факт × модель(эталон) / модель(факт). Значение выше факта (${money(net.totals.cost)}) означает, что в этом месяце погода и загрузка были дешевле эталонных условий.</div></div>
+    </div>
+  </details>
+
   <div class="grid grid--kpi mt12">
     <div class="card"><div class="card__title">${icon("bolt")} Эксплуатация</div>
       <div class="mt8"><b>${fmt(everyone.autoHoursPerMonth)} ч/мес</b></div>
@@ -786,7 +798,7 @@ function renderDrawer() {
         ${st.anomalies.map((a) => `<div class="text-sm mt8">• ${esc(RESOURCE_META[a.resource].name)}: ${pct(a.deviation)}. ${esc(a.reason)}</div>`).join("")}</div>` : ""}
       <div class="divider"></div>
       <div class="card__title">${icon("sliders")} Пользовательские поля</div>
-      <div class="grid grid--2 mt12">${(s.dictionaries.customFields || []).map((f) => `<div><div class="text-muted text-sm">${esc(f.name)}</div><div class="strong">${esc(customValue(dep, f))}</div></div>`).join("")}</div>
+      <div class="grid grid--2 mt12">${(s.dictionaries.customFields || []).filter((f) => ["department", "equipment", "objectType"].includes(f.target)).map((f) => `<div><div class="text-muted text-sm">${esc(f.name)} · ${esc(fieldTargetName(f.target))}</div><div class="strong">${esc(customValue(dep, f))}</div></div>`).join("") || `<div class="text-sm text-muted">Полей нет</div>`}</div>
       <div class="divider"></div>
       <div class="row"><label class="btn btn--sm">${icon("upload", 14)} Загрузить фото<input type="file" accept="image/*" class="hidden" data-action="photo-input" data-id="${dep.id}"></label>
       ${canEdit() ? `<button class="btn btn--sm" data-action="edit-dep" data-id="${dep.id}">${icon("edit", 14)} Редактировать</button>` : ""}
@@ -801,7 +813,7 @@ function renderDrawer() {
   } else if (ui.drawerTab === "tasks") {
     const tasks = s.tasks.filter((t) => t.departmentId === dep.id).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
     body = tasks.map((t) => `<div class="task-row ${t.done ? "is-done" : ""}"><button class="task-check" data-action="toggle-task" data-id="${t.id}">${icon("check", 12)}</button>
-      <div class="task-row__main"><div class="task-row__title">${esc(t.title)}</div><div class="task-row__meta">${esc(t.type)} · ${esc(t.assignee)} · ${esc(t.dueDate)}</div></div></div>`).join("") || `<div class="empty text-sm">Работ нет</div>`;
+      <div class="task-row__main"><div class="task-row__title">${esc(t.title)}</div><div class="task-row__meta">${esc(t.type)} · ${esc(t.assignee)} · ${esc(t.dueDate)}${t.custom?.workSla ? ` · SLA ${esc(t.custom.workSla)} ч` : ""}</div></div></div>`).join("") || `<div class="empty text-sm">Работ нет</div>`;
   } else if (ui.drawerTab === "equipment") {
     body = `<div class="grid grid--2 mt8">
       <div class="mini-panel"><div class="mini-panel__title">Тип двери</div><div class="mini-panel__value">${esc(dep.doorType)}</div></div>
@@ -827,6 +839,10 @@ function customValue(dep, field) {
   const v = dep.custom?.[field.id];
   if (field.type === "bool") return v ? "Да" : "Нет";
   return v ?? "—";
+}
+
+function fieldTargetName(target) {
+  return ({ department: "отделение", equipment: "оборудование", objectType: "тип объекта", meter: "счётчик", task: "работа" })[target] || target;
 }
 
 function planSvg(dep) {
@@ -885,10 +901,11 @@ function renderModal() {
       ${selectField("Статус", "status", options([{ value: "Активно", label: "Активно" }, { value: "На ремонте", label: "На ремонте" }], dep?.status || "Активно"))}
       <div class="full"><label class="checkbox-row"><input type="checkbox" name="hasAc" ${dep?.hasAc ? "checked" : ""}> Есть кондиционер</label>
       <label class="checkbox-row"><input type="checkbox" name="hasGas" ${dep?.hasGas ? "checked" : ""}> Есть газовый котёл</label></div>
-      ${f.filter((cf) => cf.target === "department").map((cf) => {
+      ${f.filter((cf) => ["department", "equipment", "objectType"].includes(cf.target)).map((cf) => {
         const v = dep?.custom?.[cf.id];
-        if (cf.type === "bool") return `<label class="checkbox-row"><input type="checkbox" name="cf_${cf.id}" ${v ? "checked" : ""}> ${esc(cf.name)}</label>`;
-        return field(cf.name, `cf_${cf.id}`, v ?? "", cf.type === "number" ? "number" : cf.type === "date" ? "date" : "text");
+        const label = `${cf.name} · ${fieldTargetName(cf.target)}`;
+        if (cf.type === "bool") return `<label class="checkbox-row"><input type="checkbox" name="cf_${cf.id}" ${v ? "checked" : ""}> ${esc(label)}</label>`;
+        return field(label, `cf_${cf.id}`, v ?? "", cf.type === "number" ? "number" : cf.type === "date" ? "date" : "text");
       }).join("")}
     </form>`;
     foot = `<button class="btn" data-action="close-modal">Отмена</button><button class="btn btn--primary" data-action="save-dep" data-id="${dep?.id || ""}">${icon("check")} Сохранить</button>`;
@@ -918,6 +935,11 @@ function renderModal() {
       ${field("Исполнитель", "assignee", t?.assignee || "")}
       ${selectField("Приоритет", "priority", options([{ value: "Высокий", label: "Высокий" }, { value: "Средний", label: "Средний" }, { value: "Обычный", label: "Обычный" }], t?.priority || "Средний"))}
       <div class="full">${field("Заметка", "note", t?.note || "")}</div>
+      ${(s.dictionaries.customFields || []).filter((f) => f.target === "task").map((cf) => {
+        const v = t?.custom?.[cf.id];
+        if (cf.type === "bool") return `<label class="checkbox-row"><input type="checkbox" name="cf_${cf.id}" ${v ? "checked" : ""}> ${esc(cf.name)}</label>`;
+        return field(cf.name, `cf_${cf.id}`, v ?? "", cf.type === "number" ? "number" : cf.type === "date" ? "date" : "text");
+      }).join("")}
     </form>`;
     foot = `<button class="btn" data-action="close-modal">Отмена</button><button class="btn btn--primary" data-action="save-task" data-id="${t?.id || ""}">${icon("check")} Сохранить</button>`;
   } else if (m.type === "import") {
@@ -1003,7 +1025,7 @@ async function saveDepartment() {
   const id = ui.modal?.id;
   const s = state();
   const custom = {};
-  (s.dictionaries.customFields || []).filter((f) => f.target === "department").forEach((f) => {
+  (s.dictionaries.customFields || []).filter((f) => ["department", "equipment", "objectType"].includes(f.target)).forEach((f) => {
     custom[f.id] = f.type === "bool" ? fd.has(`cf_${f.id}`) : get(`cf_${f.id}`);
   });
   const data = {
@@ -1060,6 +1082,10 @@ async function saveTask() {
   const fd = new FormData($("#modal-form"));
   const get = (k) => String(fd.get(k) ?? "");
   const id = ui.modal?.id;
+  const custom = {};
+  (state().dictionaries.customFields || []).filter((f) => f.target === "task").forEach((f) => {
+    custom[f.id] = f.type === "bool" ? fd.has(`cf_${f.id}`) : get(`cf_${f.id}`);
+  });
   const data = {
     title: get("title") || "Новая работа",
     type: get("type"),
@@ -1067,6 +1093,7 @@ async function saveTask() {
     assignee: get("assignee"),
     priority: get("priority"),
     note: get("note"),
+    custom,
   };
   if (!id) data.departmentId = get("departmentId");
   const result = await mutate(

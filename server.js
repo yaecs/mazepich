@@ -272,10 +272,10 @@ const DEPARTMENT_FIELDS = [
   "phone", "note", "visitorsPerDay", "staff", "doorType", "ledShare", "heatSetpoint",
   "acSetpoint", "cleaningsPerWeek", "status", "hasAc", "hasGas", "gasM3PerGcal", "photo", "custom",
 ];
-const METER_FIELDS = ["name", "multiplier", "initial", "maxValue", "replacedAt"];
+const METER_FIELDS = ["name", "multiplier", "initial", "maxValue", "replacedAt", "custom"];
 const TASK_FIELDS = [
   "title", "departmentId", "type", "dueDate", "assignee", "contractor", "slaHours",
-  "laborMinutes", "photoConfirm", "priority", "done", "note",
+  "laborMinutes", "photoConfirm", "priority", "done", "note", "custom",
 ];
 const SETTINGS_FIELDS = ["theme", "tab", "month", "departmentId", "resource", "normalize", "chartMode", "journalMonth"];
 
@@ -310,13 +310,16 @@ function assertMonth(value, message) {
   return value;
 }
 
-function validateCustom(value) {
+function validateCustom(value, targets) {
   if (value == null) return {};
   if (!value || typeof value !== "object" || Array.isArray(value)) throw apiError("Пользовательские поля должны быть объектом", 400);
   const out = {};
   for (const [key, raw] of Object.entries(value)) {
     const field = store.dictionaries.customFields.find((f) => f.id === key);
     if (!field) throw apiError(`Неизвестное пользовательское поле ${key}`, 400);
+    if (!targets.includes(field.target)) {
+      throw apiError(`Поле «${field.name}» не применено к этой области: ожидается ${targets.join(", ")}`, 400);
+    }
     if (field.type === "number" && raw !== "" && raw != null) out[key] = assertNumber(raw, `Поле «${field.name}» должно быть числом`);
     else if (field.type === "bool") out[key] = typeof raw === "boolean" ? raw : String(raw) === "true";
     else if (field.type === "date") out[key] = assertDate(raw, `Поле «${field.name}» должно быть датой ГГГГ-ММ-ДД`);
@@ -347,7 +350,7 @@ function validateDepartment(body, user, partial = false) {
     if (out[key] !== undefined) out[key] = assertNumber(out[key], `Некорректное значение ${key}`, { min: 0 });
   }
   if (out.gasM3PerGcal !== undefined) out.gasM3PerGcal = assertNumber(out.gasM3PerGcal, "Расход газа на Гкал должен быть положительным", { min: 1 });
-  if (out.custom !== undefined) out.custom = validateCustom(out.custom);
+  if (out.custom !== undefined) out.custom = validateCustom(out.custom, ["department", "equipment", "objectType"]);
   return out;
 }
 
@@ -358,6 +361,7 @@ function validateMeter(body) {
   if (out.initial !== undefined) out.initial = assertNumber(out.initial, "Начальное показание должно быть неотрицательным", { min: 0 });
   if (out.maxValue !== undefined) out.maxValue = assertNumber(out.maxValue, "Максимальное показание должно быть положительным", { min: 1 });
   if (out.replacedAt !== undefined) out.replacedAt = assertMonth(out.replacedAt, "Дата замены счётчика — ГГГГ-ММ");
+  if (out.custom !== undefined) out.custom = validateCustom(out.custom, ["meter"]);
   return out;
 }
 
@@ -378,6 +382,7 @@ function validateTask(body, user, partial = false) {
   }
   if (out.done !== undefined) out.done = !!out.done;
   if (out.photoConfirm !== undefined) out.photoConfirm = !!out.photoConfirm;
+  if (out.custom !== undefined) out.custom = validateCustom(out.custom, ["task"]);
   return out;
 }
 

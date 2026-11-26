@@ -230,6 +230,32 @@ test("массовое присваивание и некорректные зн
   assert.ok(moved.status >= 400);
 });
 
+test("пользовательские поля проверяются по типу и области применения", async () => {
+  const admin = await login("admin");
+  const created = await call("/dictionaries/customFields", {
+    method: "POST", token: admin,
+    body: { id: "meterCheckDate", name: "Поверка счётчика", type: "date", target: "meter" },
+  });
+  assert.equal(created.status, 201);
+
+  const wrongTarget = await call("/departments/dep_002", {
+    method: "PATCH", token: admin, body: { custom: { meterCheckDate: "2026-12-01" } },
+  });
+  assert.equal(wrongTarget.status, 400);
+  assert.match(wrongTarget.data.error, /области/);
+
+  const badDate = await call("/meters/meter_dep_002_electricity", {
+    method: "PATCH", token: admin, body: { custom: { meterCheckDate: "не дата" } },
+  });
+  assert.equal(badDate.status, 400);
+
+  const goodDate = await call("/meters/meter_dep_002_electricity", {
+    method: "PATCH", token: admin, body: { custom: { meterCheckDate: "2026-12-01" } },
+  });
+  assert.equal(goodDate.status, 200);
+  assert.equal(goodDate.data.custom.meterCheckDate, "2026-12-01");
+});
+
 test("сводка отделений доступна по отдельному маршруту", async () => {
   const token = await login("admin");
   const res = await call("/departments/summary?month=2026-11", { token });
