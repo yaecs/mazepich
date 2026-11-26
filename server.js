@@ -246,7 +246,7 @@ function fail(res, err) {
 const DEPARTMENT_FIELDS = [
   "name", "regionId", "type", "address", "area", "floors", "schedule", "responsible",
   "phone", "note", "visitorsPerDay", "staff", "doorType", "ledShare", "heatSetpoint",
-  "acSetpoint", "cleaningsPerWeek", "status", "hasAc", "hasGas", "gasM3PerGcal", "custom",
+  "acSetpoint", "cleaningsPerWeek", "status", "hasAc", "hasGas", "gasM3PerGcal", "photo", "custom",
 ];
 const METER_FIELDS = ["name", "multiplier", "initial", "maxValue", "replacedAt"];
 const TASK_FIELDS = [
