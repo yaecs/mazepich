@@ -1,0 +1,32 @@
+{
+  "generatedBy": "node scripts/facts.mjs",
+  "seed": 20261125,
+  "months": {
+    "count": 36,
+    "from": "2023-12",
+    "to": "2026-11"
+  },
+  "departments": 120,
+  "meters": 360,
+  "tasks": 72,
+  "month": "2026-11",
+  "cost": 2130344.89,
+  "expectedCost": 2172530.93,
+  "normalizedCost": 2563840.5,
+  "anomalies": 23,
+  "anomalyLoss": 962.76,
+  "recommendations": {
+    "count": 8,
+    "saving": 2841937.27
+  },
+  "scenario": {
+    "saving": 376817.13,
+    "co2": 41.8
+  },
+  "forecast": {
+    "next": "2026-12",
+    "value": 2503009.91,
+    "low": 2162732.86,
+    "high": 2883803.47
+  }
+}
