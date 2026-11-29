@@ -388,7 +388,10 @@ function sumParts(state, dep, months, resource, partName, factor = 1, opts = {})
 
 function annualize(value, months) { return months.length ? value * 12 / months.length : value; }
 
-function localToday() {
+/* Локальная дата без UTC. В демо-состоянии она фиксирована в settings.today,
+   чтобы эффект рекомендаций не «дрейфовал» вместе с календарём. */
+function localToday(state) {
+  if (state.settings?.today) return String(state.settings.today);
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -453,7 +456,7 @@ export function recommendations(state = getState(), opts = {}) {
 
   const workTypes = state.dictionaries.works || [];
   const meterWork = workTypes.find((w) => /поверк/i.test(String(w))) || "Поверка счётчика";
-  const overdue = state.tasks.filter((t) => !t.done && t.type === meterWork && t.dueDate < localToday());
+  const overdue = state.tasks.filter((t) => !t.done && t.type === meterWork && t.dueDate < localToday(state));
   const meterSaving = overdue.reduce((sum, t) => {
     const dep = findDepartment(t.departmentId);
     if (!dep) return sum;

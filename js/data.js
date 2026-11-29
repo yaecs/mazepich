@@ -295,6 +295,9 @@ export function createSeedState() {
     settings: {
       role: "admin", userId: "u_admin", theme: "dark", tab: "dashboard",
       departmentId: "all", resource: "all", month: MONTHS.at(-1),
+      /* Дата проекта в сиде фиксирована: контрольные числа и просроченные
+         работы не меняются вместе с системным календарём. */
+      today: PROJECT_TODAY,
       normalize: true, chartMode: "cost", journalMonth: PROJECT_TODAY.slice(0, 7),
     },
     users: DEMO_USERS.map((u) => ({ ...u })),

@@ -14,6 +14,7 @@ test("сид детерминирован и масштабируем: 36 мес
   assert.equal(state.departments.length, 120);
   assert.equal(state.meters.length, 360);
   assert.equal(PROJECT_TODAY, "2026-11-30");
+  assert.equal(state.settings.today, PROJECT_TODAY, "дата сида фиксирована: контрольные числа не зависят от календаря");
   assert.deepEqual(createSeedState().departments[0], state.departments[0]);
   assert.ok(state.tasks.some((t) => t.departmentId === "dep_001"));
   assert.ok(state.tasks.some((t) => t.departmentId === "dep_002"));
@@ -86,6 +87,17 @@ test("заготовка энергопаспорта содержит рекв�
   assert.ok(rows.some((r) => r[1] === "261-ФЗ, ГОСТ Р ИСО 50001"));
   assert.ok(rows.some((r) => r[1] === "Средний расход на площадь"));
   assert.equal(rows.filter((r) => r[0] === "Период" && r[1].startsWith("20")).length, 12);
+});
+
+test("эффект рекомендаций не зависит от системной даты, пока задана дата проекта", () => {
+  const base = recommendations(state).reduce((sum, r) => sum + r.saving, 0);
+  assert.ok(base > 0);
+  const explicit = createSeedState();
+  explicit.settings.today = PROJECT_TODAY;
+  assert.equal(recommendations(explicit).reduce((sum, r) => sum + r.saving, 0), base);
+  const earlier = createSeedState();
+  earlier.settings.today = "2026-11-01";
+  assert.notEqual(recommendations(earlier).reduce((sum, r) => sum + r.saving, 0), base);
 });
 
 test("сводка и экспорт не содержат NaN", () => {

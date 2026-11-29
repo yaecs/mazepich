@@ -14,7 +14,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import {
-  createSeedState, REGION_MAP, scopedDepartments,
+  createSeedState, REGION_MAP, PROJECT_TODAY, scopedDepartments,
 } from "./js/data.js";
 import {
   allMonths, networkStats, monthlySeries, anomalyList, recommendations,
@@ -63,8 +63,12 @@ function loadStore() {
   try {
     const parsed = JSON.parse(fs.readFileSync(dataFile, "utf8"));
     if (validateState(parsed)) {
+      /* Старые демо-состояния получают ту же дату проекта, что и свежий сид:
+         иначе сумма рекомендаций зависела бы от дня запуска сервера. */
+      const hadToday = Boolean(parsed.settings.today);
+      parsed.settings.today ||= PROJECT_TODAY;
       const migrated = migratePasswords(parsed);
-      if (migrated !== parsed) saveStore(migrated);
+      if (!hadToday || migrated !== parsed) saveStore(migrated);
       return migrated;
     }
   } catch (err) {
@@ -277,7 +281,7 @@ const TASK_FIELDS = [
   "title", "departmentId", "type", "dueDate", "assignee", "contractor", "slaHours",
   "laborMinutes", "photoConfirm", "priority", "done", "note", "custom",
 ];
-const SETTINGS_FIELDS = ["theme", "tab", "month", "departmentId", "resource", "normalize", "chartMode", "journalMonth"];
+const SETTINGS_FIELDS = ["theme", "tab", "month", "today", "departmentId", "resource", "normalize", "chartMode", "journalMonth"];
 
 function assertAllowedKeys(body, allowed, what) {
   const unknown = Object.keys(body).filter((key) => !allowed.includes(key));
@@ -887,6 +891,7 @@ async function apiRoute(req, res, url) {
         throw apiError("Отделение вне вашей области данных", 403);
       }
       if (patch.month !== undefined) assertMonth(patch.month, "Месяц — ГГГГ-ММ");
+      if (patch.today !== undefined) assertDate(patch.today, "Дата проекта — ГГГГ-ММ-ДД");
       store.settings = { ...store.settings, ...patch };
     }
     if (body.scenario !== undefined) {
