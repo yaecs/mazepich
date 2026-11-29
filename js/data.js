@@ -292,6 +292,7 @@ export function createSeedState() {
 
   return {
     version: 2,
+    revision: 0,
     settings: {
       role: "admin", userId: "u_admin", theme: "dark", tab: "dashboard",
       departmentId: "all", resource: "all", month: MONTHS.at(-1),
@@ -349,6 +350,9 @@ function persist() {
 
 export function updateState(mutator, meta = "") {
   mutator(state);
+  /* Инвалидация кэшей модели в офлайн-режиме: сервер делает то же через
+     store.revision при каждой записи. */
+  state.revision = (Number(state.revision) || 0) + 1;
   if (meta) {
     state.activity ||= [];
     state.activity.unshift({ ts: new Date().toISOString(), text: meta });

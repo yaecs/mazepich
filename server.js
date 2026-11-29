@@ -67,7 +67,7 @@ function loadStore() {
          иначе сумма рекомендаций зависела бы от дня запуска сервера. */
       const hadToday = Boolean(parsed.settings.today);
       parsed.settings.today ||= PROJECT_TODAY;
-      const migrated = migratePasswords(parsed);
+      const migrated = applyDemoPassword(migratePasswords(parsed));
       if (!hadToday || migrated !== parsed) saveStore(migrated);
       return migrated;
     }
@@ -77,13 +77,17 @@ function loadStore() {
     }
     console.warn("Не удалось прочитать хранилище, используется сид:", err.message);
   }
-  const seed = migratePasswords(createSeedState());
+  const seed = applyDemoPassword(migratePasswords(createSeedState()));
   saveStore(seed);
   return seed;
 }
 
 let store = loadStore();
 const sessions = new Map();
+/* Один state на пользователя и ревизию: кэши модели (separate файл model.js)
+   из model.js переживают повторные HTTP-запросы, пока данные не изменились. */
+const scopedStates = new Map();
+const SCOPED_STATE_LIMIT = 24;
 
 /* Ограничение попыток входа: 5 неудач на логин+IP за 5 минут. */
 const loginAttempts = new Map();
@@ -139,6 +143,21 @@ function migratePasswords(value) {
     if (typeof u.password !== "string") return u;
     const { password, ...safe } = u;
     changed = true;
+    return { ...safe, passwordHash: hashPassword(password) };
+  });
+  return changed ? { ...value, users } : value;
+}
+
+/* Пароль демо-пользователей можно заменить на деплое переменной DEMO_PASSWORD.
+   Хранится только scrypt-хэш; при совпадении с окружением хэш не трогаем. */
+function applyDemoPassword(value) {
+  const password = process.env.DEMO_PASSWORD;
+  if (!password) return value;
+  let changed = false;
+  const users = value.users.map((u) => {
+    if (verifyPassword(u.passwordHash, password)) return u;
+    changed = true;
+    const { password: _plain, ...safe } = u;
     return { ...safe, passwordHash: hashPassword(password) };
   });
   return changed ? { ...value, users } : value;
@@ -215,10 +234,12 @@ function canAccess(user, dep) {
 }
 
 function scopedState(user) {
+  const key = `${user.id}|${store.revision || 0}`;
+  if (scopedStates.has(key)) return scopedStates.get(key);
   const virtual = { ...store, users: [user], settings: { ...store.settings, userId: user.id } };
   const deps = scopedDepartments(virtual);
   const ids = new Set(deps.map((d) => d.id));
-  return {
+  const value = {
     ...store,
     settings: { ...store.settings, userId: user.id, role: user.role },
     departments: deps,
@@ -228,6 +249,9 @@ function scopedState(user) {
     /* Пароли и хэши никогда не покидают сервер. */
     users: [publicUser(user)],
   };
+  if (scopedStates.size >= SCOPED_STATE_LIMIT) scopedStates.delete(scopedStates.keys().next().value);
+  scopedStates.set(key, value);
+  return value;
 }
 
 function scopedMeter(user, meterId) {

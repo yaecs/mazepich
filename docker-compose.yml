@@ -7,6 +7,7 @@ services:
     environment:
       PORT: 8080
       DATA_FILE: /app/data/store.json
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-demo123}
       OCR_ENGINE: ${OCR_ENGINE:-tesseract}
       OCR_LANGS: ${OCR_LANGS:-rus+eng}
       LLM_PROVIDER: ${LLM_PROVIDER:-}

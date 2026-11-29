@@ -20,6 +20,44 @@ export const RESOURCE_ORDER = BASE_RESOURCE_ORDER;
 
 const monthsCache = new WeakMap();
 
+/* Кэши в рамках одного состояния и его ревизии. Сервер не меняет состояние
+   на месте, офлайн-режим увеличивает state.revision в updateState — поэтому
+   после записи результаты не остаются устаревшими. */
+const statsCache = new WeakMap();
+const ratioCache = new WeakMap();
+const cacheCounters = new WeakMap();
+
+function cacheFor(weak, state) {
+  const revision = state.revision || 0;
+  let entry = weak.get(state);
+  if (!entry || entry.revision !== revision) {
+    entry = { revision, map: new Map() };
+    weak.set(state, entry);
+  }
+  return entry.map;
+}
+
+function countCache(state, kind, hit) {
+  let counters = cacheCounters.get(state);
+  if (!counters) {
+    counters = {
+      departmentStats: { hits: 0, misses: 0 },
+      ratios: { hits: 0, misses: 0 },
+    };
+    cacheCounters.set(state, counters);
+  }
+  counters[kind][hit ? "hits" : "misses"] += 1;
+}
+
+/** Счётчики попаданий — нужны тесту, чтобы проверить переиспользование расчётов. */
+export function cacheStats(state) {
+  const counters = cacheCounters.get(state);
+  return counters ? structuredClone(counters) : {
+    departmentStats: { hits: 0, misses: 0 },
+    ratios: { hits: 0, misses: 0 },
+  };
+}
+
 export function allMonths(state = getState()) {
   const count = state.meters?.reduce((sum, m) => sum + (m.readings?.length || 0), 0) || 0;
   const key = `${state.meters?.length || 0}:${count}:${state.settings?.month || ""}`;
@@ -147,8 +185,7 @@ export function calibrationFactor(state, dep, resource) {
   const meter = meterFor(state, dep.id, resource);
   const signature = meter?.readings?.map((r) => r.value).join(",") || "";
   const key = `${dep.id}|${resource}|${signature.length}:${signature}`;
-  let cache = calibrationCache.get(state);
-  if (!cache) { cache = new Map(); calibrationCache.set(state, cache); }
+  const cache = cacheFor(calibrationCache, state);
   if (cache.has(key)) return cache.get(key);
 
   const ratios = [];
@@ -168,14 +205,25 @@ export function expectedFor(state, dep, resource, month, opts = {}, asOfMonth = 
   return base * calibrationFactor(state, dep, resource, asOfMonth || month);
 }
 
+/* Одно отношение на месяц переиспользуется во всех окнах аномалий:
+   окно «последние 12 месяцев» сдвигается, а история отделения одна. */
 function ratiosFor(state, dep, resource, months) {
-  const history = allMonths(state);
-  const meter = meterFor(state, dep.id, resource);
-  return months.map((m) => {
-    const q = consumptionForMeter(meter, m, history);
-    const e = expectedFor(state, dep, resource, m, {}, m);
-    return q != null && Number.isFinite(q) && e > 0 ? q / e : null;
-  });
+  const cache = cacheFor(ratioCache, state);
+  const key = `${dep.id}|${resource}`;
+  let byMonth = cache.get(key);
+  if (byMonth) countCache(state, "ratios", true);
+  else {
+    countCache(state, "ratios", false);
+    const history = allMonths(state);
+    const meter = meterFor(state, dep.id, resource);
+    byMonth = new Map(history.map((m) => {
+      const q = consumptionForMeter(meter, m, history);
+      const e = expectedFor(state, dep, resource, m, {}, m);
+      return [m, q != null && Number.isFinite(q) && e > 0 ? q / e : null];
+    }));
+    cache.set(key, byMonth);
+  }
+  return months.map((m) => byMonth.get(m) ?? null);
 }
 
 function makeAnomaly(method, level, deviationPct, expected, actual, loss, reason, confidence) {
@@ -244,6 +292,10 @@ export function anomaliesFor(state, dep, month, resource, actual, months = allMo
 
 export function departmentStats(state, dep, month, opts = {}) {
   const months = opts.months || allMonths(state);
+  const cache = cacheFor(statsCache, state);
+  const key = `${dep.id}|${month}|${opts.normalize ? 1 : 0}|${months.join(",")}`;
+  if (cache.has(key)) { countCache(state, "departmentStats", true); return cache.get(key); }
+  countCache(state, "departmentStats", false);
   const history = allMonths(state);
   const region = REGION_MAP[dep.regionId] || regionOf(dep);
   const actual = {}, normalized = {}, costs = {}, quality = {};
@@ -274,7 +326,7 @@ export function departmentStats(state, dep, month, opts = {}) {
   const valueToUse = opts.normalize ? normalizedCost : cost;
   const deviationCost = expectedCost > 0 ? (cost - expectedCost) / expectedCost * 100 : 0;
 
-  return {
+  const result = {
     department: dep, month, actual, expected, normalized, costs, quality,
     cost, expectedCost, normalizedCost, deviation: deviationCost,
     displayCost: valueToUse,
@@ -282,6 +334,8 @@ export function departmentStats(state, dep, month, opts = {}) {
     perVisitor: valueToUse / Math.max(1, visitors),
     anomalies, visitors, visitorsPerDay, season: seasonOf(month),
   };
+  cache.set(key, result);
+  return result;
 }
 
 export function networkStats(state, month, opts = {}) {
@@ -367,9 +421,12 @@ export function monthlySeries(state, opts = {}) {
 
 export function anomalyList(state, months = allMonths(state).slice(-12)) {
   const out = [];
+  /* Для поиска аномалий используем всю историю: метод «год к году» требует
+     12 месяцев до анализируемого, а не только до конца выбранного окна. */
+  const history = allMonths(state);
   months.forEach((month) => {
     scopedDepartments(state).forEach((dep) => {
-      const s = departmentStats(state, dep, month, { months });
+      const s = departmentStats(state, dep, month, { months: history, normalize: true });
       s.anomalies.forEach((a) => out.push({
         ...a, month, departmentId: dep.id, departmentName: dep.name, region: dep.regionId,
       }));

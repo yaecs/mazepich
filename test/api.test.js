@@ -327,3 +327,23 @@ test("openapi.json описывает реальные HTTP-маршруты", (
     assert.ok(spec.paths[route], `отсутствует маршрут ${route}`);
   }
 });
+
+/* Последний тест: запись за 2026-12 сдвигает окно прогноза, поэтому она не
+   должна влиять на контрольные числа предыдущих проверок. */
+test("шаг скринкаста: сотрудник вводит показание за 2026-12", async () => {
+  const employee = await login("employee");
+  const meters = await call("/meters?departmentId=dep_002&resource=electricity", { token: employee });
+  assert.equal(meters.status, 200);
+  const meter = meters.data.items[0];
+  assert.equal(meter.id, "meter_dep_002_electricity");
+  const last = [...meter.readings].sort((a, b) => a.month.localeCompare(b.month)).at(-1);
+  assert.equal(last.month, "2026-11", "сид заканчивается ноябрём 2026");
+  const saved = await call("/readings", {
+    method: "POST", token: employee,
+    body: { meterId: meter.id, month: "2026-12", value: last.value + 120, takenAt: "2026-12-01" },
+  });
+  assert.equal(saved.status, 200, saved.data.error || "");
+  assert.equal(saved.data.month, "2026-12");
+  const after = await call(`/meters/${meter.id}`, { token: employee });
+  assert.equal(after.data.readings.find((r) => r.month === "2026-12").value, last.value + 120);
+});

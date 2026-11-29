@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createSeedState, MONTHS, PROJECT_TODAY, scopedDepartments } from "../js/data.js";
 import {
   allMonths, consumptionDetail, applicableResources, tariffFor, scenarioSavings,
-  forecast, nextMonthKey, anomalyList, exportRows, energyPassportRows, recommendations, networkStats, isMyDepartmentTask, valueForEveryone,
+  forecast, nextMonthKey, anomalyList, exportRows, energyPassportRows, recommendations,
+  networkStats, monthlySeries, cacheStats, isMyDepartmentTask, valueForEveryone,
 } from "../js/model.js";
 
 const state = createSeedState();
@@ -108,6 +109,19 @@ test("сводка и экспорт не содержат NaN", () => {
   assert.ok(rows.length > 1000);
   assert.ok(!rows.slice(1).some((row) => row.some((cell) => String(cell).includes("NaN"))));
   assert.ok(recommendations(state).every((r) => Number.isFinite(r.saving)));
+});
+
+test("ряды и аномалии переиспользуют расчёты отделений и месяцев", () => {
+  const state = createSeedState();
+  const start = cacheStats(state);
+  monthlySeries(state);
+  const afterSeries = cacheStats(state);
+  assert.ok(afterSeries.departmentStats.misses > 0);
+  assert.ok(afterSeries.ratios.misses > 0);
+  anomalyList(state, months.slice(-12));
+  const afterAnomalies = cacheStats(state);
+  assert.ok(afterAnomalies.departmentStats.hits > afterSeries.departmentStats.hits);
+  assert.ok(afterAnomalies.ratios.misses === afterSeries.ratios.misses, "аномалии не пересчитывают отношения заново");
 });
 
 test("область данных по ролям ограничена", () => {
