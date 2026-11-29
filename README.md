@@ -117,6 +117,8 @@ await PostEnergyAPI.request("GET", "/export?format=csv");
 
 Публичная ссылка не создана: нет выданного хостинга, домена и учётных данных. Пошаговая инструкция для человека — [docs/DEPLOY.md](docs/DEPLOY.md): VM у российского провайдера, Docker Compose, nginx/Caddy с HTTPS, `DEMO_PASSWORD`, бэкап тома и приёмка. Ссылку добавим только после подтверждения, что адрес открывается. Видеофайл скринкаста не записан: готов план кадров с закадровым текстом в [docs/SCREENCAST.md](docs/SCREENCAST.md); чек-лист записи — там же.
 
+Целевой репозиторий по условию — GitLab, а локальный `origin` сейчас указывает на GitHub-зеркало. Человеку нужно заменить remote на выданный GitLab-адрес и открыть MR из `feature/facts-and-hardening` в `main`; порядок — в [docs/DEPLOY.md](docs/DEPLOY.md), раздел 0.
+
 Хранилище — один JSON-файл с атомарной записью: осознанный компромисс для 120 объектов без зависимостей. Ограничения и план перехода на SQLite/PostgreSQL описаны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Структура: `index.html`, `styles.css`, `js/{utils,physics,data,model,api,charts,ui}.js`, `server.js`, `scripts/facts.mjs`, `test/*.js`, `docs/*.md`, `docs/presentation.{html,pdf}`, `Dockerfile`, `docker-compose.yml`, `start.sh`, `start.bat`, `openapi.json`, `.env.example`.

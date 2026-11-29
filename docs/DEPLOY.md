@@ -4,6 +4,17 @@
 
 Подойдёт любая виртуальная машина у российского провайдера (Timeweb Cloud, Selectel, VK Cloud, Yandex Cloud) с Docker и публичным IP. Ниже — вариант с Ubuntu 22.04+, nginx и HTTPS.
 
+## 0. Целевой репозиторий GitLab
+
+По условию сдаётся только выданный GitLab-репозиторий. В локальном клоне сейчас `origin = https://github.com/yaecs/mazepich.git`; это не целевое хранилище. Человеку нужно создать/ получить GitLab-проект команды, заменить remote и только после этого запушить ветку:
+
+```bash
+git remote set-url origin https://gitlab.example/команда/mazepich.git
+git push -u origin feature/facts-and-hardening
+```
+
+Ссылка на проект и PAT выдаются командами хакатона; не изобретайте адрес и не сохраняйте PAT в репозитории. MR создаётся в веб-интерфейсе GitLab: `feature/facts-and-hardening` → `main`, без прямого push в `main`. Все предыдущие PR из GitHub-зеркала в GitLab переносятся этим же push ветки с полной историей коммитов.
+
 ## 1. Виртуальная машина и домен
 
 1. Создайте VM: 2 vCPU, 2–4 ГБ RAM, 20 ГБ SSD, Ubuntu 22.04 или 24.04.
